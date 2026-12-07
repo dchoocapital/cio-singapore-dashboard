@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
+  BASELINE_ANCHORS,
   BASELINE_ASSETS,
   DEFAULT_FX,
   DEFAULT_SCENARIO_PROBS,
@@ -10,10 +11,15 @@ import {
   type ScenarioProbabilities,
   type StrategicStance,
 } from '../data/baselineDec2026';
+import { DEFAULT_FX_TENOR, type FxTenor } from '../data/fxCurveDec2026';
 import {
   DEFAULT_REGIME_INDICATOR_VALUES,
   REGIME_INDICATORS,
 } from '../data/regimeIndicatorsDec2026';
+import {
+  DEFAULT_HOUSE_VIEW_INDICATOR_VALUES,
+  HOUSE_VIEW_INDICATORS,
+} from '../data/houseViewIndicatorsDec2026';
 import {
   ALL_RISK_INDICATORS,
   DEFAULT_RISK_INDICATOR_VALUES,
@@ -61,7 +67,7 @@ export interface SubSectionState {
   p1: 'all' | 'quadrant' | 'subscores';
   p2: 'all' | 'crisis' | 'roro' | 'matrix';
   p3: 'all' | 'table' | 'scorecard';
-  p4: 'all' | 'kpi' | 'simulator' | 'chart';
+  p4: 'all' | 'kpi' | 'curve' | 'simulator' | 'chart';
   p5: 'all' | 'scenarios' | 'history';
 }
 
@@ -80,6 +86,7 @@ export interface SavedSnapshot {
   id: string;
   timestamp: string;
   usdHedgeReturnPct: number;
+  activeTenor?: FxTenor;
   regimeLabel: string;
   crisisScore: number;
   roroScore?: number;
@@ -87,6 +94,7 @@ export interface SavedSnapshot {
   scenarios: ScenarioProbabilities;
   regimeIndicatorOverrides?: Record<string, number>;
   riskIndicatorOverrides?: Record<string, number>;
+  houseViewIndicatorOverrides?: Record<string, number>;
   assetOverrides: Record<string, AssetOverride>;
 }
 
@@ -107,8 +115,10 @@ export interface CioStoreState {
   // Persisted domain inputs & overrides
   regimeIndicatorOverrides: Record<string, number>;
   riskIndicatorOverrides: Record<string, number>;
+  houseViewIndicatorOverrides: Record<string, number>;
   activeRiskEpisodeId: HistoricalRiskEpisode['id'] | null;
   fx: FxParameters;
+  activeTenor: FxTenor;
   showLinearBreakdown: boolean;
   scenarios: ScenarioProbabilities;
   assetOverrides: Record<string, AssetOverride>;
@@ -136,6 +146,7 @@ export interface CioStoreState {
   resetRiskGauge: () => void;
 
   setFxParam: (key: keyof FxParameters, value: number) => void;
+  setFxTenor: (tenor: FxTenor) => void;
   toggleLinearBreakdown: () => void;
   resetFx: () => void;
 
@@ -146,6 +157,11 @@ export interface CioStoreState {
   resetAssetToModel: (assetId: string) => void;
   setAssetStrategic: (assetId: string, strategic: StrategicStance) => void;
   setAssetDriver: (assetId: string, driver: string) => void;
+
+  setHouseViewIndicator: (indicatorId: string, value: number) => void;
+  resetHouseViewIndicator: (indicatorId: string) => void;
+  importHouseViewIndicators: (values: Record<string, number>) => void;
+  resetHouseViewIndicators: (assetId?: string) => void;
 
   saveSnapshot: () => void;
   restoreSnapshot: (snapshotId: string) => void;
@@ -188,12 +204,22 @@ function formatSgTimestamp(): string {
 export function deriveCioModels(input: {
   regimeIndicatorOverrides?: Record<string, number>;
   riskIndicatorOverrides?: Record<string, number>;
+  houseViewIndicatorOverrides?: Record<string, number>;
   fx: FxParameters;
+  activeTenor?: FxTenor;
   scenarios: ScenarioProbabilities;
   assetOverrides: Record<string, AssetOverride>;
 }): DerivedCioState {
   const regime = computeRegimeFromIndicators(input.regimeIndicatorOverrides ?? {});
-  const fxState = computeFxHedgeState(input.fx);
+  const houseViewOverrides = input.houseViewIndicatorOverrides ?? {};
+  const effectiveSg10y = Number.isFinite(houseViewOverrides['sg10y-yield'])
+    ? houseViewOverrides['sg10y-yield']
+    : BASELINE_ANCHORS.sg10y;
+  const fxState = computeFxHedgeState(
+    input.fx,
+    effectiveSg10y,
+    input.activeTenor ?? DEFAULT_FX_TENOR
+  );
   const p2FxContext = {
     usdSgdHedgeReturnPct: fxState.usdSgd.exactReturnPct,
     basisBps: input.fx.basisBps,
@@ -209,12 +235,19 @@ export function deriveCioModels(input: {
     assets: BASELINE_ASSETS,
     overrides: input.assetOverrides,
     macroGrowthScore: regime.macroGrowthScore,
+    inflationPolicyScore: regime.inflationPolicyScore,
+    liquidityRealRatesScore: regime.liquidityRealRatesScore,
     crisisScore: crisis.score,
     roroScore: roro.score,
     fxState,
     scenarioMetrics,
+    houseViewIndicatorOverrides: houseViewOverrides,
   });
-  const hedgedYieldRows = buildHedgedYieldRows(BASELINE_ASSETS, fxState);
+  const hedgedYieldRows = buildHedgedYieldRows(
+    BASELINE_ASSETS,
+    fxState,
+    houseViewOverrides
+  );
 
   return {
     regime,
@@ -259,8 +292,10 @@ export const useCioStore = create<CioStoreState>()(
     (set, get) => ({
       regimeIndicatorOverrides: {},
       riskIndicatorOverrides: {},
+      houseViewIndicatorOverrides: {},
       activeRiskEpisodeId: null,
       fx: { ...DEFAULT_FX },
+      activeTenor: DEFAULT_FX_TENOR,
       showLinearBreakdown: false,
       scenarios: { ...DEFAULT_SCENARIO_PROBS },
       assetOverrides: buildDefaultOverrides(),
@@ -400,13 +435,16 @@ export const useCioStore = create<CioStoreState>()(
           fx: { ...state.fx, [key]: value },
         })),
 
+      setFxTenor: (activeTenor) => set({ activeTenor }),
+
       toggleLinearBreakdown: () =>
         set((state) => ({ showLinearBreakdown: !state.showLinearBreakdown })),
 
       resetFx: () =>
         set({
           fx: { ...DEFAULT_FX },
-          toastMessage: 'FX & short rates reset to Dec 5 market levels',
+          activeTenor: DEFAULT_FX_TENOR,
+          toastMessage: 'FX rates, OIS curve & tenor reset to Dec 5 market levels',
         }),
 
       setScenarioProb: (key, value) =>
@@ -546,6 +584,73 @@ export const useCioStore = create<CioStoreState>()(
           };
         }),
 
+      setHouseViewIndicator: (indicatorId, value) =>
+        set((state) => {
+          const def = HOUSE_VIEW_INDICATORS.find((d) => d.id === indicatorId);
+          if (!def || !Number.isFinite(value)) return state;
+          const clamped = Math.min(def.max, Math.max(def.min, value));
+          const next = { ...state.houseViewIndicatorOverrides };
+          if (Math.abs(clamped - def.currentValue) <= 1e-6) {
+            delete next[indicatorId];
+          } else {
+            next[indicatorId] = clamped;
+          }
+          return { houseViewIndicatorOverrides: next };
+        }),
+
+      resetHouseViewIndicator: (indicatorId) =>
+        set((state) => {
+          const next = { ...state.houseViewIndicatorOverrides };
+          delete next[indicatorId];
+          return { houseViewIndicatorOverrides: next };
+        }),
+
+      importHouseViewIndicators: (values) =>
+        set((state) => {
+          const next = { ...state.houseViewIndicatorOverrides };
+          let applied = 0;
+          for (const [id, val] of Object.entries(values)) {
+            if (id in DEFAULT_HOUSE_VIEW_INDICATOR_VALUES && Number.isFinite(val)) {
+              const baseline = DEFAULT_HOUSE_VIEW_INDICATOR_VALUES[id];
+              if (Math.abs(val - baseline) <= 1e-6) {
+                delete next[id];
+              } else {
+                next[id] = val;
+              }
+              applied += 1;
+            }
+          }
+          return {
+            houseViewIndicatorOverrides: next,
+            toastMessage:
+              applied > 0
+                ? `Imported ${applied} asset indicator${applied > 1 ? 's' : ''} into Pillar 3`
+                : state.toastMessage,
+          };
+        }),
+
+      resetHouseViewIndicators: (assetId) =>
+        set((state) => {
+          if (!assetId) {
+            return {
+              houseViewIndicatorOverrides: {},
+              toastMessage: 'Pillar 3 asset indicators reset to Dec 5, 2026 baseline',
+            };
+          }
+          const next = { ...state.houseViewIndicatorOverrides };
+          for (const def of HOUSE_VIEW_INDICATORS) {
+            if (def.assetId === assetId) {
+              delete next[def.id];
+            }
+          }
+          const assetName =
+            BASELINE_ASSETS.find((a) => a.id === assetId)?.name ?? assetId;
+          return {
+            houseViewIndicatorOverrides: next,
+            toastMessage: `${assetName} indicators reset to Dec 5 baseline`,
+          };
+        }),
+
       saveSnapshot: () => {
         const state = get();
         const derived = deriveCioModels(state);
@@ -553,6 +658,7 @@ export const useCioStore = create<CioStoreState>()(
           id: `snap_${Date.now()}`,
           timestamp: formatSgTimestamp(),
           usdHedgeReturnPct: derived.fxState.usdSgd.exactReturnPct,
+          activeTenor: state.activeTenor,
           regimeLabel: derived.regime.activeRegime,
           crisisScore: derived.crisis.score,
           roroScore: derived.roro.score,
@@ -560,6 +666,7 @@ export const useCioStore = create<CioStoreState>()(
           scenarios: { ...state.scenarios },
           regimeIndicatorOverrides: { ...state.regimeIndicatorOverrides },
           riskIndicatorOverrides: { ...state.riskIndicatorOverrides },
+          houseViewIndicatorOverrides: { ...state.houseViewIndicatorOverrides },
           assetOverrides: JSON.parse(JSON.stringify(state.assetOverrides)),
         };
         set({
@@ -573,10 +680,12 @@ export const useCioStore = create<CioStoreState>()(
         const snap = state.snapshots.find((s) => s.id === snapshotId);
         if (!snap) return;
         set({
-          fx: { ...snap.fx },
+          fx: { ...DEFAULT_FX, ...snap.fx },
+          activeTenor: snap.activeTenor ?? DEFAULT_FX_TENOR,
           scenarios: { ...snap.scenarios },
           regimeIndicatorOverrides: { ...(snap.regimeIndicatorOverrides ?? {}) },
           riskIndicatorOverrides: { ...(snap.riskIndicatorOverrides ?? {}) },
+          houseViewIndicatorOverrides: { ...(snap.houseViewIndicatorOverrides ?? {}) },
           activeRiskEpisodeId: null,
           assetOverrides: JSON.parse(JSON.stringify(snap.assetOverrides)),
           toastMessage: `Restored snapshot from ${snap.timestamp}`,
@@ -606,7 +715,9 @@ export const useCioStore = create<CioStoreState>()(
       partialize: (state) => ({
         regimeIndicatorOverrides: state.regimeIndicatorOverrides,
         riskIndicatorOverrides: state.riskIndicatorOverrides,
+        houseViewIndicatorOverrides: state.houseViewIndicatorOverrides,
         fx: state.fx,
+        activeTenor: state.activeTenor,
         showLinearBreakdown: state.showLinearBreakdown,
         scenarios: state.scenarios,
         assetOverrides: state.assetOverrides,

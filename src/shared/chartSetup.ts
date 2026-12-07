@@ -8,6 +8,7 @@ import {
   Title,
   Tooltip,
   Legend,
+  LineController,
   ScatterController,
   BarController,
 } from 'chart.js';
@@ -22,6 +23,7 @@ export function ensureChartsRegistered(): void {
     PointElement,
     LineElement,
     BarElement,
+    LineController,
     ScatterController,
     BarController,
     Title,

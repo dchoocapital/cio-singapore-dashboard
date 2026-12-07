@@ -14,7 +14,9 @@ export function App() {
   const activeView = useCioStore((s) => s.activeView);
   const regimeIndicatorOverrides = useCioStore((s) => s.regimeIndicatorOverrides);
   const riskIndicatorOverrides = useCioStore((s) => s.riskIndicatorOverrides);
+  const houseViewIndicatorOverrides = useCioStore((s) => s.houseViewIndicatorOverrides);
   const fx = useCioStore((s) => s.fx);
+  const activeTenor = useCioStore((s) => s.activeTenor);
   const scenarios = useCioStore((s) => s.scenarios);
   const assetOverrides = useCioStore((s) => s.assetOverrides);
 
@@ -23,11 +25,21 @@ export function App() {
       deriveCioModels({
         regimeIndicatorOverrides,
         riskIndicatorOverrides,
+        houseViewIndicatorOverrides,
         fx,
+        activeTenor,
         scenarios,
         assetOverrides,
       }),
-    [regimeIndicatorOverrides, riskIndicatorOverrides, fx, scenarios, assetOverrides]
+    [
+      regimeIndicatorOverrides,
+      riskIndicatorOverrides,
+      houseViewIndicatorOverrides,
+      fx,
+      activeTenor,
+      scenarios,
+      assetOverrides,
+    ]
   );
 
   const showP1 = activeView === 'all' || activeView === 'p1';
@@ -63,7 +75,9 @@ export function App() {
           </section>
         )}
 
-        {showP3 && <Pillar3HouseView rows={derived.houseViewRows} />}
+        {showP3 && (
+          <Pillar3HouseView rows={derived.houseViewRows} fxState={derived.fxState} />
+        )}
 
         {showP4 && (
           <Pillar4FxHedge

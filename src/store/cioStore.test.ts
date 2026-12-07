@@ -8,8 +8,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     useCioStore.setState({
       regimeIndicatorOverrides: {},
       riskIndicatorOverrides: {},
+      houseViewIndicatorOverrides: {},
       activeRiskEpisodeId: null,
       fx: { ...DEFAULT_FX },
+      activeTenor: '12M',
       showLinearBreakdown: false,
       scenarios: { ...DEFAULT_SCENARIO_PROBS },
       auditLog: [],
@@ -32,7 +34,8 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
   it('propagates Pillar 4 SOFR to SGD Carry Watch & P3/P4 yields while P4 basisBps drives P2 USD/SGD Funding Stress', () => {
     const baseDerived = deriveCioModels(useCioStore.getState());
-    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.4055, 3);
+    // Dec 5 Market OIS 12M baseline: SOFR 3.73%, SORA 1.33%, basis -6 bps -> -2.3737%
+    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.3737, 3);
     expect(baseDerived.crisis.score).toBe(34);
     expect(baseDerived.crisis.band).toBe('Low Stress');
     expect(baseDerived.roro.score).toBe(55);
@@ -45,14 +48,15 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     // Move Pillar 4 SOFR slider to 5.50%: updates SGD Carry Watch + P3/P4 hedged yields without falsely triggering Systemic Crisis
     useCioStore.getState().setFxParam('sofr', 5.5);
     const updated = deriveCioModels(useCioStore.getState());
-    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-3.8578, 3);
-    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-3.86%');
+    // 12M Market OIS at O/N SOFR 5.50% -> 12M SOFR 5.30%, SORA 1.33%, basis -6 bps -> -3.8302%
+    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-3.8302, 3);
+    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-3.83%');
     expect(updated.crisis.sgdCarryWatch.tone).toBe('rose');
     expect(updated.crisis.score).toBe(34);
 
     // Pillar 3 US IG Credit SGD-hedged yield & bps pickup recalculate live
     const updatedIg = updated.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
-    expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(5.92 - 3.8578, 2);
+    expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(5.92 - 3.8302, 2);
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
 
@@ -176,7 +180,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
     expect(md).toContain('SOFR 5.50%');
-    expect(md).toContain('-3.86% p.a.');
+    expect(md).toContain('-3.83% p.a.');
     expect(md).toContain('**Downside Risk (75%)');
     expect(md).toContain('Sum = 100%');
 
@@ -213,5 +217,83 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     useCioStore.getState().setSubSection('p2', 'roro');
     expect(useCioStore.getState().activeView).toBe('p2');
     expect(useCioStore.getState().subSections.p2).toBe('roro');
+  });
+
+  it('persists Pillar 3 indicator What-Ifs, syncs live yields to Pillar 4, restores via snapshots, and updates Brief Markdown', () => {
+    const store = useCioStore.getState();
+    store.setHouseViewIndicator('ig-yield', 6.4);
+    store.setHouseViewIndicator('pc-icr', 1.3);
+    store.importHouseViewIndicators({ 'cn-fwd-pe': 9.2 });
+
+    const state = useCioStore.getState();
+    const derived = deriveCioModels(state);
+
+    const igRow = derived.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
+    const p4IgRow = derived.hedgedYieldRows.find((r) => r.assetId === 'cr-ig')!;
+    expect(igRow.effectiveLocalYield).toBeCloseTo(6.4, 2);
+    expect(p4IgRow.localYieldPct).toBeCloseTo(6.4, 2);
+    expect(p4IgRow.hedgedYieldPct).toBeCloseTo(igRow.hedgedYield!.hedgedYieldPct, 4);
+
+    const cnRow = derived.houseViewRows.find((r) => r.asset.id === 'eq-china')!;
+    expect(cnRow.dynamicMetricLabel).toContain('9.2x');
+    expect(cnRow.hasIndicatorOverrides).toBe(true);
+
+    const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
+    expect(md).toContain('Active Pillar 3 Indicator What-Ifs:');
+    expect(md).toContain('IG Yield: 6.40%');
+    expect(md).toContain('Borrower ICR: 1.30x');
+
+    // Save snapshot -> reset -> restore verifies Pillar 3 overrides round-trip cleanly
+    store.saveSnapshot();
+    const snapId = useCioStore.getState().snapshots[0].id;
+    store.resetHouseViewIndicators();
+    expect(useCioStore.getState().houseViewIndicatorOverrides).toEqual({});
+
+    useCioStore.getState().restoreSnapshot(snapId);
+    expect(useCioStore.getState().houseViewIndicatorOverrides['ig-yield']).toBe(6.4);
+    expect(useCioStore.getState().houseViewIndicatorOverrides['pc-icr']).toBe(1.3);
+  });
+
+  it('syncs Pillar 4 activeTenor and curveSlopeShockBps across P2 Carry Watch, P3 yields, snapshots, and CIO Brief', () => {
+    const store = useCioStore.getState();
+    const baseDerived = deriveCioModels(store);
+    expect(baseDerived.fxState.activeTenor).toBe('12M');
+    expect(baseDerived.fxState.usdExecution.recommendation).toBe('Lock 12M Forward');
+
+    // Switch active tenor to 3M and apply +50 bps hawkish OIS slope shock
+    store.setFxTenor('3M');
+    store.setFxParam('curveSlopeShockBps', 50);
+
+    const shockedState = useCioStore.getState();
+    const shocked = deriveCioModels(shockedState);
+    expect(shocked.fxState.activeTenor).toBe('3M');
+    expect(shocked.fxState.usdSgd.tenor).toBe('3M');
+    expect(shocked.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
+
+    // Pillar 2 SGD Carry Watch & Pillar 3 IG hedged yield reflect 3M tenor live
+    expect(shocked.crisis.sgdCarryWatch.hedgeReturnPct).toBeCloseTo(
+      shocked.fxState.usdSgd.exactReturnPct,
+      4
+    );
+    const igRow = shocked.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
+    expect(igRow.hedgedYield!.activeTenor).toBe('3M');
+
+    // Brief Markdown reflects active 3M tenor, curve table, and Roll 3M Forward guidance
+    const md = generateCioBriefMarkdown(shocked, shockedState.scenarios, shockedState.fx);
+    expect(md).toContain('Active Tenor: 3M');
+    expect(md).toContain('3M (Active)');
+    expect(md).toContain('**Roll 3M Forward**');
+    expect(md).toContain('Curve Slope Shock: +50 bps');
+
+    // Snapshot round-trip preserves activeTenor & curveSlopeShockBps
+    store.saveSnapshot();
+    const snapId = useCioStore.getState().snapshots[0].id;
+    store.resetFx();
+    expect(useCioStore.getState().activeTenor).toBe('12M');
+    expect(useCioStore.getState().fx.curveSlopeShockBps).toBe(0);
+
+    useCioStore.getState().restoreSnapshot(snapId);
+    expect(useCioStore.getState().activeTenor).toBe('3M');
+    expect(useCioStore.getState().fx.curveSlopeShockBps).toBe(50);
   });
 });

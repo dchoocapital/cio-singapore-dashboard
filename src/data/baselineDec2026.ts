@@ -37,6 +37,8 @@ export interface FxParameters {
   sora: number;
   basisBps: number;
   sneerBandPct: number;
+  /** Parallel 12M-vs-O/N foreign OIS curve slope shock in bps (- = deeper cut pricing, + = hike pricing) */
+  curveSlopeShockBps?: number;
 }
 
 export interface RegimeZScoreInputs {
@@ -69,11 +71,19 @@ export interface AssetDefinition {
   defaultStrategic: StrategicStance;
   ccy: CurrencyCode;
   localYield: number | null;
+  /** True for floating-rate credit sleeves whose coupon resets with SOFR (e.g. Senior Direct Lending) */
+  isFloatingRate?: boolean;
+  /** Contractual spread over SOFR in bps when isFloatingRate is true */
+  floatingSpreadBps?: number;
   metricLabel: string;
   defaultDriver: string;
   baseFactors: FourFactorScores;
   /** How strongly asset macro score moves with Pillar 1 growth (+1 pro-cyclical, -1 defensive) */
   growthBeta: number;
+  /** How strongly asset macro score moves with Pillar 1 inflation/policy comfort (+1 benefits from disinflation/dovish policy) */
+  inflationBeta: number;
+  /** How strongly asset macro score moves with Pillar 1 liquidity & real rates (+1 benefits from easier liquidity/lower real rates) */
+  liquidityBeta: number;
   /** How strongly asset macro score moves with Pillar 2 crisis stress (-1 risk asset, +1 safe haven) */
   crisisBeta: number;
   /** 12M expected total return (%) in each scenario (SGD-hedged for FI & PC) */
@@ -147,6 +157,7 @@ export const DEFAULT_FX: FxParameters = {
   sora: 1.43,
   basisBps: 0,
   sneerBandPct: 1.1,
+  curveSlopeShockBps: 0,
 };
 
 /**
@@ -264,11 +275,13 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     defaultStrategic: 'OW',
     ccy: 'USD',
     localYield: null,
-    metricLabel: 'Fwd P/E 17.1x • Q3 EPS +32.9%',
+    metricLabel: 'Fwd P/E 17.1x • NTM EPS +15.8%',
     defaultDriver:
       'Nov pullback compressed P/E below 19.8x 5Y avg; favor broadening beyond mega-cap tech.',
-    baseFactors: { macro: 0.7, fundamentals: 1.2, valuation: 0.6, momentum: 0.3 },
+    baseFactors: { macro: 0.7, fundamentals: 1.0, valuation: 0.29, momentum: 0.05 },
     growthBeta: 0.85,
+    inflationBeta: 0.3,
+    liquidityBeta: 0.35,
     crisisBeta: -0.9,
     scenarioReturns: { base: 8.5, upside: 18.0, downside: -14.0 },
   },
@@ -282,11 +295,13 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     defaultStrategic: 'OW',
     ccy: 'USD',
     localYield: null,
-    metricLabel: '+12.3% 1Y • Valuation Discount',
+    metricLabel: 'Fwd P/E 12.4x • NTM EPS +13.5%',
     defaultDriver:
       'AI supply-chain earnings & India/ASEAN domestic growth offset strong USD headwinds.',
-    baseFactors: { macro: 0.5, fundamentals: 0.7, valuation: 1.0, momentum: 0.8 },
+    baseFactors: { macro: 0.5, fundamentals: 0.69, valuation: 0.93, momentum: 0.59 },
     growthBeta: 0.8,
+    inflationBeta: 0.25,
+    liquidityBeta: 0.5,
     crisisBeta: -0.85,
     scenarioReturns: { base: 9.5, upside: 17.0, downside: -15.0 },
   },
@@ -300,11 +315,13 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     defaultStrategic: 'Neutral',
     ccy: 'CNY',
     localYield: null,
-    metricLabel: 'USD/CNY 6.66 • IT Rebal',
+    metricLabel: 'Fwd P/E 10.2x • 3M Rev -0.5%',
     defaultDriver:
       'Selective tech/policy beneficiaries attractive, but await stronger fiscal consumption follow-through.',
-    baseFactors: { macro: -0.2, fundamentals: 0.1, valuation: 0.8, momentum: -0.3 },
+    baseFactors: { macro: -0.2, fundamentals: 0.06, valuation: 0.82, momentum: -0.29 },
     growthBeta: 0.65,
+    inflationBeta: 0.15,
+    liquidityBeta: 0.45,
     crisisBeta: -0.75,
     scenarioReturns: { base: 5.0, upside: 20.0, downside: -16.0 },
   },
@@ -318,11 +335,13 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     defaultStrategic: 'Neutral',
     ccy: 'SGD',
     localYield: null,
-    metricLabel: '+9.2% 1Y • -5.6% 1M • SORA 1.43%',
+    metricLabel: 'Div 4.85% (+262 bps) • Fwd P/E 11.6x',
     defaultDriver:
       'Defensive bank/REIT dividend cushion anchors downside despite near-term US rate repricing.',
-    baseFactors: { macro: 0.2, fundamentals: 0.5, valuation: 0.4, momentum: -0.5 },
+    baseFactors: { macro: 0.2, fundamentals: 0.53, valuation: 0.5, momentum: -0.65 },
     growthBeta: 0.45,
+    inflationBeta: 0.25,
+    liquidityBeta: 0.3,
     crisisBeta: -0.45,
     scenarioReturns: { base: 6.0, upside: 11.0, downside: -8.0 },
   },
@@ -339,8 +358,10 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     metricLabel: '4.93% USD',
     defaultDriver:
       'High 2.78% real yield is compelling, but Dec 10 FOMC & ~2.4%–2.5% hedge cost cap SGD pickup.',
-    baseFactors: { macro: -0.2, fundamentals: 0.2, valuation: 0.9, momentum: -0.6 },
+    baseFactors: { macro: -0.2, fundamentals: 0.29, valuation: 1.33, momentum: -0.69 },
     growthBeta: -0.6,
+    inflationBeta: 0.75,
+    liquidityBeta: 0.35,
     crisisBeta: 0.7,
     scenarioReturns: { base: 2.8, upside: 9.5, downside: -4.5 },
   },
@@ -357,8 +378,10 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     metricLabel: '2.23% SGD',
     defaultDriver:
       'Zero FX hedge drag, AAA ballast, and benign 1.90% SG CPI make SGS competitive vs. hedged foreign govies.',
-    baseFactors: { macro: 0.8, fundamentals: 0.7, valuation: 0.5, momentum: 0.4 },
+    baseFactors: { macro: 0.8, fundamentals: 0.75, valuation: 0.45, momentum: 0.4 },
     growthBeta: -0.4,
+    inflationBeta: 0.55,
+    liquidityBeta: 0.3,
     crisisBeta: 0.85,
     scenarioReturns: { base: 3.1, upside: 6.5, downside: 4.2 },
   },
@@ -375,8 +398,10 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     metricLabel: '4.86% AUD',
     defaultDriver:
       'RBA at 4.85% creates steep AUD/SGD hedge cost (>3.25%), pushing hedged yield well below SG 10Y SGS.',
-    baseFactors: { macro: -0.5, fundamentals: -1.1, valuation: 0.2, momentum: -0.8 },
+    baseFactors: { macro: -0.5, fundamentals: -0.63, valuation: 0.3, momentum: -0.82 },
     growthBeta: -0.5,
+    inflationBeta: 0.75,
+    liquidityBeta: 0.3,
     crisisBeta: 0.4,
     scenarioReturns: { base: 1.5, upside: 8.0, downside: -5.5 },
   },
@@ -393,8 +418,10 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     metricLabel: '5.92% USD • OAS 99 bps',
     defaultDriver:
       'Sweet spot of quality carry: delivers >120 bps SGD-hedged pickup over SG 10Y SGS with low default risk.',
-    baseFactors: { macro: 0.9, fundamentals: 1.5, valuation: 0.8, momentum: 1.0 },
+    baseFactors: { macro: 0.9, fundamentals: 1.6, valuation: 0.77, momentum: 0.67 },
     growthBeta: 0.25,
+    inflationBeta: 0.45,
+    liquidityBeta: 0.3,
     crisisBeta: -0.3,
     scenarioReturns: { base: 4.2, upside: 8.5, downside: -3.5 },
   },
@@ -411,8 +438,10 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     metricLabel: '8.61% USD • OAS 368 bps',
     defaultDriver:
       'Attractive hedged yield, but mid-tight spreads leave modest cushion if sticky inflation slows growth.',
-    baseFactors: { macro: 0.1, fundamentals: 0.9, valuation: -0.6, momentum: 0.3 },
+    baseFactors: { macro: 0.1, fundamentals: 0.9, valuation: -0.58, momentum: -0.28 },
     growthBeta: 0.65,
+    inflationBeta: 0.25,
+    liquidityBeta: 0.45,
     crisisBeta: -0.85,
     scenarioReturns: { base: 5.8, upside: 10.5, downside: -10.0 },
   },
@@ -420,17 +449,21 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     id: 'pc-sdl',
     sleeve: 'Private Credit',
     name: 'Senior Direct Lending (PC)',
-    sub: 'Floating Rate (SOFR + ~500 bps)',
+    sub: 'Floating Rate (SOFR + 500 bps)',
     defaultTactical: 4,
     defaultMom: 'flat',
     defaultStrategic: 'OW',
     ccy: 'USD',
-    localYield: 9.0,
-    metricLabel: '~9.00% Gross USD • CDLI 9.45%',
+    localYield: 8.93,
+    isFloatingRate: true,
+    floatingSpreadBps: 500,
+    metricLabel: '8.93% Gross USD (SOFR+500) • ICR 1.75x',
     defaultDriver:
-      'Top SGD-hedged income sleeve (~6.59% hedged) with floating-rate protection; maintain strict underwriting & coverage discipline.',
-    baseFactors: { macro: 0.8, fundamentals: 1.8, valuation: 0.9, momentum: 1.1 },
+      'Top SGD-hedged income sleeve (~6.52% hedged) with floating-rate SOFR+500 protection; monitor borrower ICR discipline.',
+    baseFactors: { macro: 0.8, fundamentals: 1.24, valuation: 0.84, momentum: 1.15 },
     growthBeta: 0.35,
+    inflationBeta: 0.1,
+    liquidityBeta: 0.35,
     crisisBeta: -0.45,
     scenarioReturns: { base: 6.8, upside: 7.5, downside: 1.2 },
   },

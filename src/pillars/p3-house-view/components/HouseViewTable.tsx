@@ -11,13 +11,15 @@ import {
   type StrategicStance,
 } from '../../../data/baselineDec2026';
 import { useCioStore } from '../../../store/cioStore';
+import type { FxModelOutput } from '../../p4-fx-hedge/model';
 import type { HouseViewComputedRow } from '../model';
 
 interface HouseViewTableProps {
   rows: HouseViewComputedRow[];
+  fxState?: FxModelOutput;
 }
 
-export function HouseViewTable({ rows }: HouseViewTableProps) {
+export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
   const sleeveFilter = useCioStore((s) => s.sleeveFilter);
   const selectedAssetId = useCioStore((s) => s.selectedAssetId);
   const setSelectedAssetId = useCioStore((s) => s.setSelectedAssetId);
@@ -90,8 +92,15 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                         }`}
                       />
                       <div>
-                        <div className="font-semibold text-slate-900 group-hover:text-red-700 transition">
-                          {asset.name}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-900 group-hover:text-red-700 transition">
+                            {asset.name}
+                          </span>
+                          {row.hasIndicatorOverrides && (
+                            <span className="text-[9.5px] font-semibold px-1.5 py-0.25 rounded bg-red-50 text-red-700 border border-red-200">
+                              What-If ({row.indicatorOverrideCount})
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500">{asset.sub}</div>
                       </div>
@@ -202,14 +211,26 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
 
                   {/* Key Metric / Live SGD-Hedged Yield */}
                   <td className="py-3 px-3 whitespace-nowrap">
-                    {row.hedgedYield !== null && asset.localYield !== null ? (
+                    {row.hedgedYield !== null && row.effectiveLocalYield !== null ? (
                       <div className="tabular-nums space-y-0.5">
                         <div className="font-semibold text-slate-900">
-                          {asset.localYield.toFixed(2)}%{' '}
+                          {row.effectiveLocalYield.toFixed(2)}%{' '}
                           <span className="text-slate-400 font-normal">{asset.ccy}</span>
+                          {row.dynamicMetricSubnote && (
+                            <span className="text-[10px] font-medium text-slate-500 ml-1.5">
+                              • {row.dynamicMetricSubnote}
+                            </span>
+                          )}
                         </div>
                         <div
                           data-testid={`hedged-yield-${asset.id}`}
+                          title={
+                            asset.ccy !== 'SGD'
+                              ? `Exact ${row.hedgedYield.activeTenor} CIP hedge • FI/PC Policy: ${
+                                  fxState?.sneer.fiPrivateCreditGuidance ?? '90–100% Hedged'
+                                } • FX B/E: -${row.hedgedYield.fxBreakEvenDeprecPct.toFixed(2)}% p.a.`
+                              : 'SGD base benchmark (zero FX drag)'
+                          }
                           className={`text-[11px] font-semibold ${
                             row.hedgedYield.beatsSg10y
                               ? 'text-emerald-700'
@@ -218,15 +239,35 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                         >
                           {row.hedgedYield.hedgedYieldPct.toFixed(2)}% SGD-h{' '}
                           {asset.ccy !== 'SGD'
-                            ? `(${row.hedgedYield.pickupVsSg10yBps >= 0 ? '+' : ''}${
-                                row.hedgedYield.pickupVsSg10yBps
-                              } bps vs SG)`
+                            ? `(${row.hedgedYield.activeTenor} • ${
+                                row.hedgedYield.pickupVsSg10yBps >= 0 ? '+' : ''
+                              }${row.hedgedYield.pickupVsSg10yBps} bps vs SG)`
                             : '(Base)'}
                         </div>
                       </div>
                     ) : (
-                      <div className="text-[11px] font-medium text-slate-700 tabular-nums">
-                        {asset.metricLabel}
+                      <div className="tabular-nums space-y-0.5">
+                        <div className="text-[11px] font-semibold text-slate-800">
+                          {row.dynamicMetricLabel}
+                        </div>
+                        {row.dynamicMetricSubnote && (
+                          <div className="text-[10.5px] text-slate-500">
+                            {row.dynamicMetricSubnote}
+                          </div>
+                        )}
+                        {fxState &&
+                          asset.sleeve === 'Equities' &&
+                          asset.ccy === 'USD' && (
+                            <div
+                              data-testid={`sneer-eq-hedge-${asset.id}`}
+                              className="text-[10px] font-medium text-slate-500"
+                            >
+                              MAS S$NEER Eq Hdg:{' '}
+                              <span className="font-semibold text-slate-700">
+                                {fxState.sneer.equityHedgeRatioPct}%
+                              </span>
+                            </div>
+                          )}
                       </div>
                     )}
                   </td>

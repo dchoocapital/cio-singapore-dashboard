@@ -45,7 +45,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(stress.tripwires).toHaveLength(6);
     expect(stress.breachedCount).toBe(0);
     expect(stress.contagionBonus).toBe(0);
-    expect(stress.sgdCarryWatch.valueText).toBe('-2.41%');
+    expect(stress.sgdCarryWatch.valueText).toBe('-2.37%');
 
     expect(roro.score).toBe(BASELINE_RORO_SCORE);
     expect(roro.score).toBe(55);

@@ -1,4 +1,8 @@
+import { RotateCcw } from 'lucide-react';
+import { DEFAULT_FX } from '../../data/baselineDec2026';
+import { DEFAULT_FX_TENOR, FX_TENORS } from '../../data/fxCurveDec2026';
 import { useCioStore, type SubSectionState } from '../../store/cioStore';
+import { CipTermCurveCard } from './components/CipTermCurveCard';
 import { FxKpiStrip } from './components/FxKpiStrip';
 import { HedgedYieldChart } from './components/HedgedYieldChart';
 import { RateSimulatorPanel } from './components/RateSimulatorPanel';
@@ -11,9 +15,10 @@ interface Pillar4FxHedgeProps {
 
 const P4_SUBS: Array<{ id: SubSectionState['p4']; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'kpi', label: 'KPI Strip' },
-  { id: 'simulator', label: 'Rate Simulator' },
-  { id: 'chart', label: 'Hedged Yield Chart' },
+  { id: 'kpi', label: '4A KPI Strip' },
+  { id: 'curve', label: '4B CIP Curve & Fwd Pts' },
+  { id: 'simulator', label: '4C Rate & S$NEER Sim' },
+  { id: 'chart', label: '4D Hedged Yield' },
 ];
 
 export function Pillar4FxHedge({
@@ -22,9 +27,22 @@ export function Pillar4FxHedge({
 }: Pillar4FxHedgeProps) {
   const subView = useCioStore((s) => s.subSections.p4);
   const setSubSection = useCioStore((s) => s.setSubSection);
+  const fx = useCioStore((s) => s.fx);
+  const activeTenor = useCioStore((s) => s.activeTenor);
+  const setFxTenor = useCioStore((s) => s.setFxTenor);
   const resetFx = useCioStore((s) => s.resetFx);
 
+  const isModified =
+    activeTenor !== DEFAULT_FX_TENOR ||
+    Math.abs(fx.sofr - DEFAULT_FX.sofr) > 1e-6 ||
+    Math.abs(fx.rba - DEFAULT_FX.rba) > 1e-6 ||
+    Math.abs(fx.sora - DEFAULT_FX.sora) > 1e-6 ||
+    fx.basisBps !== DEFAULT_FX.basisBps ||
+    Math.abs(fx.sneerBandPct - DEFAULT_FX.sneerBandPct) > 1e-6 ||
+    (fx.curveSlopeShockBps ?? 0) !== (DEFAULT_FX.curveSlopeShockBps ?? 0);
+
   const showKpi = subView === 'all' || subView === 'kpi';
+  const showCurve = subView === 'all' || subView === 'curve';
   const showSim = subView === 'all' || subView === 'simulator';
   const showChart = subView === 'all' || subView === 'chart';
 
@@ -33,25 +51,63 @@ export function Pillar4FxHedge({
       <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white">
                 Pillar 4
               </span>
               <h2 className="text-sm font-semibold text-slate-900">
-                Currency &amp; FX Hedge Cost Monitor (SGD Base Investor Lens)
+                Currency &amp; Multi-Tenor FX Hedge Cost Monitor (SGD Base Investor Lens)
               </h2>
+              {isModified && (
+                <span
+                  data-testid="p4-modified-badge"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200"
+                >
+                  What-If Active
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Exact compounding covered-interest-parity (CIP) hedge return from SOFR / RBA vs. SORA, synced live to Pillar 2 Tripwires &amp; Pillar 3 SGD-hedged yields.
+              O/N-anchored multi-tenor CIP curve (1M / 3M / 6M / 12M) for USD/SGD &amp; AUD/SGD, synced live to Pillar 2 Carry Watch &amp; Funding Stress, Pillar 3 SGD-hedged yields, and CIO Brief.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={resetFx}
-            className="text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-          >
-            Reset Rates to Market
-          </button>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div
+              className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs tabular-nums"
+              role="group"
+              aria-label="Active FX hedge tenor"
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-2">
+                Tenor
+              </span>
+              {FX_TENORS.map((tenor) => (
+                <button
+                  key={tenor}
+                  type="button"
+                  data-testid={`btn-tenor-${tenor}`}
+                  onClick={() => setFxTenor(tenor)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition ${
+                    activeTenor === tenor
+                      ? 'bg-red-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tenor}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="btn-reset-fx"
+              onClick={resetFx}
+              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset Rates to Market</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -74,6 +130,8 @@ export function Pillar4FxHedge({
 
       {showKpi && <FxKpiStrip fxState={fxState} />}
 
+      {showCurve && <CipTermCurveCard fxState={fxState} />}
+
       {(showSim || showChart) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
           {showSim && (
@@ -83,7 +141,11 @@ export function Pillar4FxHedge({
           )}
           {showChart && (
             <div className={showSim ? 'lg:col-span-8' : 'lg:col-span-12'}>
-              <HedgedYieldChart rows={hedgedYieldRows} />
+              <HedgedYieldChart
+                rows={hedgedYieldRows}
+                sg10yBenchmarkPct={fxState.sg10yBenchmarkPct}
+                activeTenor={fxState.activeTenor}
+              />
             </div>
           )}
         </div>

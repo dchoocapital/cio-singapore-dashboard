@@ -11,17 +11,21 @@ function fmtSignedPct(val: number): string {
   return `${val >= 0 ? '+' : '-'}${Math.abs(val).toFixed(2)}% p.a.`;
 }
 
+function fmtSignedPips(pips: number): string {
+  return `${pips >= 0 ? '+' : ''}${pips} pips`;
+}
+
 export function FxKpiStrip({ fxState }: FxKpiStripProps) {
   const showLinearBreakdown = useCioStore((s) => s.showLinearBreakdown);
   const toggleLinearBreakdown = useCioStore((s) => s.toggleLinearBreakdown);
 
-  const { usdSgd, audSgd } = fxState;
+  const { usdSgd, audSgd, activeTenor } = fxState;
 
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="font-semibold text-slate-700">
-          Sub-Section 4A • Spot &amp; Exact Compounding CIP 1Y Implied Hedge Cost
+          Sub-Section 4A • Spot, {activeTenor} Forward Points &amp; Exact Compounding CIP Hedge Cost
         </span>
         <button
           type="button"
@@ -46,8 +50,15 @@ export function FxKpiStrip({ fxState }: FxKpiStripProps) {
           <div className="text-2xl font-bold text-slate-900 mt-1">
             {BASELINE_ANCHORS.usdSgdSpot.toFixed(4)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            5D range: {BASELINE_ANCHORS.usdSgd5dRange}
+          <div
+            data-testid="kpi-usd-fwd"
+            className="text-[11px] text-slate-600 mt-0.5 font-medium"
+          >
+            {activeTenor} Fwd:{' '}
+            <span className="text-slate-900 font-semibold">
+              {usdSgd.forwardOutright.toFixed(4)}
+            </span>{' '}
+            <span className="text-rose-700">({fmtSignedPips(usdSgd.forwardPointsPips)})</span>
           </div>
         </div>
 
@@ -59,18 +70,25 @@ export function FxKpiStrip({ fxState }: FxKpiStripProps) {
           <div className="text-2xl font-bold text-slate-900 mt-1">
             {BASELINE_ANCHORS.audSgdSpot.toFixed(4)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            5D range: {BASELINE_ANCHORS.audSgd5dRange}
+          <div
+            data-testid="kpi-aud-fwd"
+            className="text-[11px] text-slate-600 mt-0.5 font-medium"
+          >
+            {activeTenor} Fwd:{' '}
+            <span className="text-slate-900 font-semibold">
+              {audSgd.forwardOutright.toFixed(4)}
+            </span>{' '}
+            <span className="text-rose-700">({fmtSignedPips(audSgd.forwardPointsPips)})</span>
           </div>
         </div>
 
         <div
           className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200"
-          title={`Exact CIP: (1 + ${usdSgd.soraPct.toFixed(2)}%) / (1 + ${usdSgd.foreignRatePct.toFixed(2)}%) - 1 + ${usdSgd.basisBps} bps = ${fmtSignedPct(usdSgd.exactReturnPct)} | Linear: ${fmtSignedPct(usdSgd.linearReturnPct)}`}
+          title={`Exact ${activeTenor} CIP: SORA ${usdSgd.soraPct.toFixed(2)}% vs SOFR OIS ${usdSgd.foreignRatePct.toFixed(2)}% + ${usdSgd.basisBps} bps basis = ${fmtSignedPct(usdSgd.exactReturnPct)} | Linear: ${fmtSignedPct(usdSgd.linearReturnPct)}`}
         >
           <div className="flex justify-between text-xs text-amber-800 font-medium">
             <span>USD → SGD Hedge</span>
-            <span>Exact CIP 1Y</span>
+            <span>Exact CIP {activeTenor}</span>
           </div>
           <div
             data-testid="kpi-usd-hedge"
@@ -83,17 +101,17 @@ export function FxKpiStrip({ fxState }: FxKpiStripProps) {
               ? `Linear: ${fmtSignedPct(usdSgd.linearReturnPct)} (Diff: ${
                   usdSgd.compoundingDiffBps >= 0 ? '+' : ''
                 }${usdSgd.compoundingDiffBps} bps)`
-              : '(1+SORA)/(1+SOFR) − 1 + Basis'}
+              : `OIS ${usdSgd.foreignRatePct.toFixed(2)}% vs SORA ${usdSgd.soraPct.toFixed(2)}% • ${usdSgd.basisBps >= 0 ? '+' : ''}${usdSgd.basisBps} bps`}
           </div>
         </div>
 
         <div
           className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200"
-          title={`Exact CIP: (1 + ${audSgd.soraPct.toFixed(2)}%) / (1 + ${audSgd.foreignRatePct.toFixed(2)}%) - 1 + ${audSgd.basisBps} bps = ${fmtSignedPct(audSgd.exactReturnPct)} | Linear: ${fmtSignedPct(audSgd.linearReturnPct)}`}
+          title={`Exact ${activeTenor} CIP: SORA ${audSgd.soraPct.toFixed(2)}% vs RBA OIS ${audSgd.foreignRatePct.toFixed(2)}% + ${audSgd.basisBps} bps basis = ${fmtSignedPct(audSgd.exactReturnPct)} | Linear: ${fmtSignedPct(audSgd.linearReturnPct)}`}
         >
           <div className="flex justify-between text-xs text-rose-800 font-medium">
             <span>AUD → SGD Hedge</span>
-            <span>Exact CIP 1Y</span>
+            <span>Exact CIP {activeTenor}</span>
           </div>
           <div
             data-testid="kpi-aud-hedge"
@@ -106,7 +124,7 @@ export function FxKpiStrip({ fxState }: FxKpiStripProps) {
               ? `Linear: ${fmtSignedPct(audSgd.linearReturnPct)} (Diff: ${
                   audSgd.compoundingDiffBps >= 0 ? '+' : ''
                 }${audSgd.compoundingDiffBps} bps)`
-              : '(1+SORA)/(1+RBA) − 1 + Basis'}
+              : `OIS ${audSgd.foreignRatePct.toFixed(2)}% vs SORA ${audSgd.soraPct.toFixed(2)}% • ${audSgd.basisBps >= 0 ? '+' : ''}${audSgd.basisBps} bps`}
           </div>
         </div>
       </div>

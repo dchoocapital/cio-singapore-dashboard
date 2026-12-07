@@ -35,6 +35,8 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
 
   const usdRet = derived.fxState.usdSgd.exactReturnPct;
   const usdRetLabel = `${usdRet >= 0 ? '+' : '-'}${Math.abs(usdRet).toFixed(2)}%`;
+  const activeTenor = derived.fxState.activeTenor;
+  const usdPips = derived.fxState.usdSgd.forwardPointsPips;
 
   return (
     <header className="bg-slate-950 text-white border-b-2 border-red-600 sticky top-0 z-30">
@@ -81,9 +83,10 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
               </span>
               <span
                 data-testid="hdr-hedge-pill"
+                title={`USD/SGD ${activeTenor} Fwd ${derived.fxState.usdSgd.forwardOutright.toFixed(4)} (${usdPips >= 0 ? '+' : ''}${usdPips} pips) | MAS S$NEER Eq Hedge: ${derived.fxState.sneer.equityHedgeRatioPct}%`}
                 className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-200 border border-slate-700 font-medium"
               >
-                USD/SGD Hedge: {usdRetLabel}
+                USD/SGD {activeTenor} Hedge: {usdRetLabel}
               </span>
             </div>
 

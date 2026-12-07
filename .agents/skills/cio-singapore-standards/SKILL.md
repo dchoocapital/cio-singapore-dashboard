@@ -42,10 +42,12 @@ description: Domain standards, quantitative model formulas, executive visual tok
 - **Engine 2C — Dynamic Sleeve Risk-On / Risk-Off Matrix:** Live 6-sleeve engine combining live Trend/Momentum, 10Y Valuation Percentile (`Cheap`, `Fair`, `Rich`), and a **Systemic Crisis Override Gate** when Stress $\ge 66$.
 
 ### Pillar 3 — CIO House View Matrix (`src/pillars/p3-house-view/model.ts`)
-- **Tactical 6–12M Scorecard:** Weighted 4-factor score on `[-2, +2]`:
+- **Tactical 6–12M Scorecard:** Bottom-up weighted 4-factor score on `[-2, +2]` powered by **32 observable asset-level indicators** (`src/data/houseViewIndicatorsDec2026.ts`) + live cross-pillar feeds:
   $$\text{Score} = 0.25 M_{\text{Regime}} + 0.30 F_{\text{Carry/EPS}} + 0.25 V_{\text{Valuation}} + 0.20 T_{\text{Momentum}}$$
+  - `M_Regime` wires all 4 upstream channels (`P1 Growth`, `P1 Inflation & Policy`, `P1 Liquidity & Real Rates`, `P2A Systemic Stress`); `F_Carry/EPS` wires live Pillar 4 SGD-hedged pickup / SG curve roll and floating-rate `SOFR + 500 bps` pass-through for Senior Direct Lending (`pc-sdl`); `V_Valuation` uses Option A Split V for IG Credit (`70% All-In Yield + 30% Credit OAS`) and live-derived US ERP (`100/PE - US10Y`); `T_Momentum` combines asset-specific trend inputs with live Pillar 2B RORO overlay.
   - Map to 5-dot index: `<-1.0 -> 0`, `[-1.0, -0.35) -> 1`, `[-0.35, 0.35] -> 2`, `(0.35, 1.0] -> 3`, `>1.0 -> 4`.
   - Allow manual CIO 5-dot override while preserving the quantitative baseline badge and tracking MoM delta (`up`, `down`, `flat`) plus an immutable **Conviction Audit Log**.
+  - Unified indicator controls via `src/shared/IndicatorControlRow.tsx` and `src/shared/IndicatorImportDrawer.tsx` shared with Pillars 1 and 2.
 
 ### Pillar 4 — Currency & FX Hedge Cost (`src/pillars/p4-fx-hedge/model.ts`)
 - **Exact Compounding CIP Hedge Return (Foreign -> SGD):**

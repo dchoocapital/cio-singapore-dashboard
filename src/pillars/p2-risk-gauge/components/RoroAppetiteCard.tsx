@@ -2,10 +2,10 @@ import { useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
-  RotateCcw,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
+import { IndicatorControlRow } from '../../../shared/IndicatorControlRow';
 import { useCioStore } from '../../../store/cioStore';
 import type { RoroModelOutput, RoroTone } from '../model';
 
@@ -174,98 +174,42 @@ export function RoroAppetiteCard({ roro }: RoroAppetiteCardProps) {
               : Z_BADGE[ind.tone as RoroTone];
 
             return (
-              <div
+              <IndicatorControlRow
                 key={ind.def.id}
-                data-testid={`p2-roro-ind-${ind.def.id}`}
-                className={`p-2.5 rounded-md border bg-white space-y-1.5 ${
-                  ind.isOverridden
-                    ? 'border-red-300 ring-1 ring-red-100'
-                    : 'border-slate-200/80'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {ind.def.channel}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-800">
-                      {ind.def.name}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {isMonitor
-                        ? '(ex-RORO Monitor)'
-                        : `(${Math.round(ind.def.weight * 100)}% • ${
-                            ind.def.polarity === 1 ? '+On' : '−Off'
-                          })`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${badgeStyle}`}
-                    >
-                      {isMonitor
-                        ? ind.statusLabel
-                        : `z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`}
-                    </span>
-                    {ind.isOverridden && (
-                      <button
-                        type="button"
-                        aria-label={`Reset ${ind.def.name} to baseline`}
-                        onClick={() => resetRiskIndicator(ind.def.id)}
-                        className="p-0.5 rounded text-red-600 hover:bg-red-50"
-                        title="Reset to Dec 5 baseline"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="range"
-                    aria-label={`${ind.def.name} slider`}
-                    min={ind.def.min}
-                    max={ind.def.max}
-                    step={ind.def.step}
-                    value={ind.value}
-                    onChange={(e) =>
-                      setRiskIndicator(ind.def.id, parseFloat(e.target.value))
-                    }
-                    className="flex-1 h-1.5 cursor-pointer"
-                  />
-                  <div className="flex items-center gap-1 shrink-0">
-                    <input
-                      type="number"
-                      aria-label={`${ind.def.name} numeric input`}
-                      min={ind.def.min}
-                      max={ind.def.max}
-                      step={ind.def.step}
-                      value={Number(ind.value.toFixed(ind.def.decimals))}
-                      onChange={(e) => {
-                        const parsed = parseFloat(e.target.value);
-                        if (Number.isFinite(parsed)) {
-                          setRiskIndicator(ind.def.id, parsed);
-                        }
-                      }}
-                      className="w-16 px-1.5 py-0.5 rounded border border-slate-200 text-right font-mono text-[11px] font-semibold text-slate-900 bg-slate-50 focus:bg-white"
-                    />
-                    <span className="text-[10px] text-slate-500 w-8">{ind.def.unit}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-                  <span>
+                testId={`p2-roro-ind-${ind.def.id}`}
+                tag={ind.def.channel}
+                name={ind.def.name}
+                metaLabel={
+                  isMonitor
+                    ? '(ex-RORO Monitor)'
+                    : `(${Math.round(ind.def.weight * 100)}% • ${
+                        ind.def.polarity === 1 ? '+On' : '−Off'
+                      })`
+                }
+                zBadgeText={
+                  isMonitor
+                    ? ind.statusLabel
+                    : `z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`
+                }
+                zBadgeToneClassName={badgeStyle}
+                isOverridden={ind.isOverridden}
+                onReset={() => resetRiskIndicator(ind.def.id)}
+                value={ind.value}
+                min={ind.def.min}
+                max={ind.def.max}
+                step={ind.def.step}
+                decimals={ind.def.decimals}
+                unit={ind.def.unit}
+                onChange={(nextVal) => setRiskIndicator(ind.def.id, nextVal)}
+                historyContext={
+                  <>
                     10Y Avg:{' '}
                     <strong className="text-slate-700">{ind.formattedMean10Y}</strong> (σ{' '}
                     {ind.def.std10Y})
-                  </span>
-                  <span className="font-mono text-[9.5px] text-slate-400">
-                    {ind.def.source} • {ind.def.seriesCode}
-                  </span>
-                </div>
-              </div>
+                  </>
+                }
+                provenanceText={`${ind.def.source} • ${ind.def.seriesCode}`}
+              />
             );
           })}
         </div>

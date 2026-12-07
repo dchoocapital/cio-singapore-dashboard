@@ -15,16 +15,18 @@ export function RateSimulatorPanel({ sneer }: RateSimulatorPanelProps) {
   const fx = useCioStore((s) => s.fx);
   const setFxParam = useCioStore((s) => s.setFxParam);
 
+  const curveSlopeShockBps = fx.curveSlopeShockBps ?? 0;
+
   return (
     <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200/80 tabular-nums">
       <div className="text-xs font-semibold text-slate-900">
-        Sub-Section 4B • CIP Rate-Differential &amp; S$NEER Simulator
+        Sub-Section 4C • Spot O/N Rates, OIS Slope &amp; S$NEER Simulator
       </div>
 
       <div>
         <div className="flex justify-between text-xs mb-1">
           <label htmlFor="fx-sofr" className="text-slate-600">
-            US SOFR (3M/O/N)
+            US SOFR (O/N Anchor)
           </label>
           <span data-testid="val-fx-sofr" className="font-bold text-slate-900">
             {fx.sofr.toFixed(2)}%
@@ -46,7 +48,7 @@ export function RateSimulatorPanel({ sneer }: RateSimulatorPanelProps) {
       <div>
         <div className="flex justify-between text-xs mb-1">
           <label htmlFor="fx-rba" className="text-slate-600">
-            AU RBA Cash / BBSW
+            AU RBA Cash (O/N Anchor)
           </label>
           <span className="font-bold text-slate-900">{fx.rba.toFixed(2)}%</span>
         </div>
@@ -65,7 +67,7 @@ export function RateSimulatorPanel({ sneer }: RateSimulatorPanelProps) {
       <div>
         <div className="flex justify-between text-xs mb-1">
           <label htmlFor="fx-sora" className="text-slate-600">
-            SG SORA
+            SG SORA (O/N Anchor)
           </label>
           <span className="font-bold text-slate-900">{fx.sora.toFixed(2)}%</span>
         </div>
@@ -84,7 +86,7 @@ export function RateSimulatorPanel({ sneer }: RateSimulatorPanelProps) {
       <div>
         <div className="flex justify-between text-xs mb-1">
           <label htmlFor="fx-basis" className="text-slate-600">
-            Cross-Currency Basis (bps)
+            Cross-Currency Basis (Parallel)
           </label>
           <span className="font-bold text-slate-900">
             {fx.basisBps >= 0 ? '+' : ''}
@@ -101,6 +103,45 @@ export function RateSimulatorPanel({ sneer }: RateSimulatorPanelProps) {
           onChange={(e) => setFxParam('basisBps', parseInt(e.target.value, 10))}
           className="w-full cursor-pointer"
         />
+      </div>
+
+      <div>
+        <div className="flex justify-between text-xs mb-1">
+          <label htmlFor="fx-slope" className="text-slate-600">
+            Foreign OIS Curve Slope Shock (12M)
+          </label>
+          <span
+            data-testid="val-fx-slope"
+            className={`font-bold ${
+              curveSlopeShockBps < 0
+                ? 'text-emerald-700'
+                : curveSlopeShockBps > 0
+                ? 'text-rose-700'
+                : 'text-slate-900'
+            }`}
+          >
+            {curveSlopeShockBps >= 0 ? '+' : ''}
+            {curveSlopeShockBps} bps
+          </span>
+        </div>
+        <input
+          id="fx-slope"
+          data-testid="slider-fx-slope"
+          type="range"
+          min={-75}
+          max={75}
+          step={5}
+          value={curveSlopeShockBps}
+          onChange={(e) =>
+            setFxParam('curveSlopeShockBps', parseInt(e.target.value, 10))
+          }
+          className="w-full cursor-pointer"
+        />
+        <div className="flex justify-between text-[10px] text-slate-400">
+          <span>-75 bps Cut Pricing</span>
+          <span>0 Market OIS</span>
+          <span>+75 bps Hikes</span>
+        </div>
       </div>
 
       <div className="pt-3 border-t border-slate-200 space-y-2.5 text-xs">

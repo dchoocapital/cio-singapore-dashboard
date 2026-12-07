@@ -3,11 +3,11 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
-  RotateCcw,
   SlidersHorizontal,
   Upload,
-  X,
 } from 'lucide-react';
+import { IndicatorControlRow } from '../../../shared/IndicatorControlRow';
+import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
 import { useCioStore } from '../../../store/cioStore';
 import {
   parseImportedRiskPayload,
@@ -212,59 +212,25 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
 
       {/* Inline JSON/CSV Data Import Drawer */}
       {importOpen && (
-        <div
-          data-testid="p2-import-panel"
-          className="p-3 rounded-lg bg-white border border-slate-200 space-y-2 text-xs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-800">
-              Import Pillar 2 Risk Snapshot (JSON or CSV)
-            </span>
-            <button
-              type="button"
-              aria-label="Close risk import panel"
-              onClick={() => setImportOpen(false)}
-              className="p-0.5 text-slate-400 hover:text-slate-700"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <p className="text-[11px] text-slate-500">
-            Paste output from{' '}
-            <code className="font-mono text-slate-700">scripts/refreshRiskData.ts</code>{' '}
-            or CSV lines (e.g. <code className="font-mono text-slate-700">vix,28.5</code>).
-          </p>
-          <textarea
-            rows={4}
-            value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-            placeholder={SAMPLE_RISK_IMPORT}
-            className="w-full rounded-md border border-slate-200 bg-slate-50 focus:bg-white p-2 font-mono text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
-          />
-          {importError && (
-            <p className="text-[11px] text-rose-700 font-medium">{importError}</p>
-          )}
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setImportText(SAMPLE_RISK_IMPORT);
-                setImportError(null);
-              }}
-              className="text-[11px] text-slate-600 hover:text-slate-900 underline"
-            >
-              Load Stress Shock Sample
-            </button>
-            <button
-              type="button"
-              data-testid="btn-p2-apply-import"
-              onClick={handleApplyImport}
-              className="px-3 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition"
-            >
-              Apply Snapshot
-            </button>
-          </div>
-        </div>
+        <IndicatorImportDrawer
+          testId="p2-import-panel"
+          applyButtonTestId="btn-p2-apply-import"
+          title="Import Pillar 2 Risk Snapshot (JSON or CSV)"
+          scriptPath="scripts/refreshRiskData.ts"
+          csvExample="vix,28.5"
+          sampleLabel="Load Stress Shock Sample"
+          sampleSnippet={SAMPLE_RISK_IMPORT}
+          value={importText}
+          error={importError}
+          containerBgClassName="bg-white"
+          onChange={setImportText}
+          onLoadSample={() => {
+            setImportText(SAMPLE_RISK_IMPORT);
+            setImportError(null);
+          }}
+          onApply={handleApplyImport}
+          onClose={() => setImportOpen(false)}
+        />
       )}
 
       {/* Expandable 6-Channel What-If Stress Sliders */}
@@ -282,99 +248,44 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
               : ind.value;
 
             return (
-              <div
+              <IndicatorControlRow
                 key={ind.def.id}
-                data-testid={`p2-stress-ind-${ind.def.id}`}
-                className={`p-2.5 rounded-md border bg-white space-y-1.5 ${
-                  ind.isOverridden
-                    ? 'border-red-300 ring-1 ring-red-100'
-                    : 'border-slate-200/80'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {ind.def.channel}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-800">
-                      {ind.def.name}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      ({Math.round(ind.def.weight * 100)}% •{' '}
-                      {ind.def.scale === 'log' ? 'log-z' : 'lin-z'})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {ind.basisAddonBps ? (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                        +{ind.basisAddonBps} bps P4 Basis
-                      </span>
-                    ) : null}
-                    <span
-                      className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${zBadge}`}
-                    >
-                      z={ind.clampedZ >= 0 ? '+' : ''}
-                      {ind.clampedZ.toFixed(2)}
-                    </span>
-                    {ind.isOverridden && !ind.basisAddonBps && (
-                      <button
-                        type="button"
-                        aria-label={`Reset ${ind.def.name} to baseline`}
-                        onClick={() => resetRiskIndicator(ind.def.id)}
-                        className="p-0.5 rounded text-red-600 hover:bg-red-50"
-                        title="Reset to Dec 5 baseline"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="range"
-                    aria-label={`${ind.def.name} slider`}
-                    min={ind.def.min}
-                    max={ind.def.max}
-                    step={ind.def.step}
-                    value={baseSliderVal}
-                    onChange={(e) =>
-                      setRiskIndicator(ind.def.id, parseFloat(e.target.value))
-                    }
-                    className="flex-1 h-1.5 cursor-pointer"
-                  />
-                  <div className="flex items-center gap-1 shrink-0">
-                    <input
-                      type="number"
-                      aria-label={`${ind.def.name} numeric input`}
-                      min={ind.def.min}
-                      max={ind.def.max}
-                      step={ind.def.step}
-                      value={Number(baseSliderVal.toFixed(ind.def.decimals))}
-                      onChange={(e) => {
-                        const parsed = parseFloat(e.target.value);
-                        if (Number.isFinite(parsed)) {
-                          setRiskIndicator(ind.def.id, parsed);
-                        }
-                      }}
-                      className="w-16 px-1.5 py-0.5 rounded border border-slate-200 text-right font-mono text-[11px] font-semibold text-slate-900 bg-slate-50 focus:bg-white"
-                    />
-                    <span className="text-[10px] text-slate-500 w-8">{ind.def.unit}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-                  <span>
+                testId={`p2-stress-ind-${ind.def.id}`}
+                tag={ind.def.channel}
+                name={ind.def.name}
+                metaLabel={`(${Math.round(ind.def.weight * 100)}% • ${
+                  ind.def.scale === 'log' ? 'log-z' : 'lin-z'
+                })`}
+                extraBadge={
+                  ind.basisAddonBps
+                    ? {
+                        text: `+${ind.basisAddonBps} bps P4 Basis`,
+                        toneClassName: 'bg-rose-50 text-rose-700 border-rose-200',
+                      }
+                    : undefined
+                }
+                zBadgeText={`z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`}
+                zBadgeToneClassName={zBadge}
+                isOverridden={ind.isOverridden}
+                showResetButton={!ind.basisAddonBps}
+                onReset={() => resetRiskIndicator(ind.def.id)}
+                value={baseSliderVal}
+                min={ind.def.min}
+                max={ind.def.max}
+                step={ind.def.step}
+                decimals={ind.def.decimals}
+                unit={ind.def.unit}
+                onChange={(nextVal) => setRiskIndicator(ind.def.id, nextVal)}
+                historyContext={
+                  <>
                     10Y Avg:{' '}
                     <strong className="text-slate-700">{ind.formattedMean10Y}</strong> (σ{' '}
                     {ind.def.std10Y}
                     {ind.def.scale === 'log' ? ' ln' : ''})
-                  </span>
-                  <span className="font-mono text-[9.5px] text-slate-400">
-                    {ind.def.source} • {ind.def.seriesCode}
-                  </span>
-                </div>
-              </div>
+                  </>
+                }
+                provenanceText={`${ind.def.source} • ${ind.def.seriesCode}`}
+              />
             );
           })}
         </div>

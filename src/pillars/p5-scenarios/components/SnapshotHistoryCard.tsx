@@ -10,6 +10,8 @@ export function SnapshotHistoryCard() {
   const fx = useCioStore((s) => s.fx);
   const scenarios = useCioStore((s) => s.scenarios);
   const regimeIndicatorOverrides = useCioStore((s) => s.regimeIndicatorOverrides);
+  const riskIndicatorOverrides = useCioStore((s) => s.riskIndicatorOverrides);
+  const houseViewIndicatorOverrides = useCioStore((s) => s.houseViewIndicatorOverrides);
   const assetOverrides = useCioStore((s) => s.assetOverrides);
   const restoreSnapshot = useCioStore((s) => s.restoreSnapshot);
   const deleteSnapshot = useCioStore((s) => s.deleteSnapshot);
@@ -21,6 +23,8 @@ export function SnapshotHistoryCard() {
       fx,
       scenarios,
       regimeIndicatorOverrides,
+      riskIndicatorOverrides,
+      houseViewIndicatorOverrides,
       assetOverrides,
       auditLog,
     };

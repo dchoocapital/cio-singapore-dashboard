@@ -1,0 +1,618 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import {
+  BASELINE_ASSETS,
+  DEFAULT_FX,
+  DEFAULT_SCENARIO_PROBS,
+  STANCE_LABELS,
+  type AssetSleeve,
+  type FxParameters,
+  type ScenarioProbabilities,
+  type StrategicStance,
+} from '../data/baselineDec2026';
+import {
+  DEFAULT_REGIME_INDICATOR_VALUES,
+  REGIME_INDICATORS,
+} from '../data/regimeIndicatorsDec2026';
+import {
+  ALL_RISK_INDICATORS,
+  DEFAULT_RISK_INDICATOR_VALUES,
+  RISK_HISTORICAL_EPISODES,
+  type HistoricalRiskEpisode,
+} from '../data/riskGaugeIndicatorsDec2026';
+import {
+  computeRegimeFromIndicators,
+  type RegimeModelOutput,
+} from '../pillars/p1-regime/model';
+import {
+  computeDynamicRiskMatrix,
+  computeRoroAppetite,
+  computeSystemicStress,
+  evaluateHistoricalRiskEpisodes,
+  synthesizeRiskPosture,
+  type CrisisModelOutput,
+  type EvaluatedRiskEpisode,
+  type RiskMatrixRow,
+  type RiskPostureOutput,
+  type RoroModelOutput,
+} from '../pillars/p2-risk-gauge/model';
+import {
+  computeHouseViewRows,
+  type AssetOverride,
+  type HouseViewComputedRow,
+} from '../pillars/p3-house-view/model';
+import {
+  buildHedgedYieldRows,
+  computeFxHedgeState,
+  type FxModelOutput,
+  type HedgedYieldRow,
+} from '../pillars/p4-fx-hedge/model';
+import {
+  computeScenarioMetrics,
+  rebalanceScenarioProbabilities,
+  type AssetScenarioMetric,
+  type ScenarioKey,
+} from '../pillars/p5-scenarios/model';
+
+export type ActiveView = 'all' | 'p1' | 'p2' | 'p3' | 'p4' | 'p5';
+export type SleeveFilter = 'all' | AssetSleeve;
+
+export interface SubSectionState {
+  p1: 'all' | 'quadrant' | 'subscores';
+  p2: 'all' | 'crisis' | 'roro' | 'matrix';
+  p3: 'all' | 'table' | 'scorecard';
+  p4: 'all' | 'kpi' | 'simulator' | 'chart';
+  p5: 'all' | 'scenarios' | 'history';
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  assetId: string;
+  assetName: string;
+  priorStance: number;
+  newStance: number;
+  modelBaseline: number;
+  action: 'override' | 'reset-to-model';
+}
+
+export interface SavedSnapshot {
+  id: string;
+  timestamp: string;
+  usdHedgeReturnPct: number;
+  regimeLabel: string;
+  crisisScore: number;
+  roroScore?: number;
+  fx: FxParameters;
+  scenarios: ScenarioProbabilities;
+  regimeIndicatorOverrides?: Record<string, number>;
+  riskIndicatorOverrides?: Record<string, number>;
+  assetOverrides: Record<string, AssetOverride>;
+}
+
+export interface DerivedCioState {
+  regime: RegimeModelOutput;
+  fxState: FxModelOutput;
+  crisis: CrisisModelOutput;
+  roro: RoroModelOutput;
+  riskPosture: RiskPostureOutput;
+  riskMatrix: RiskMatrixRow[];
+  riskEpisodes: EvaluatedRiskEpisode[];
+  scenarioMetrics: Record<string, AssetScenarioMetric>;
+  houseViewRows: HouseViewComputedRow[];
+  hedgedYieldRows: HedgedYieldRow[];
+}
+
+export interface CioStoreState {
+  // Persisted domain inputs & overrides
+  regimeIndicatorOverrides: Record<string, number>;
+  riskIndicatorOverrides: Record<string, number>;
+  activeRiskEpisodeId: HistoricalRiskEpisode['id'] | null;
+  fx: FxParameters;
+  showLinearBreakdown: boolean;
+  scenarios: ScenarioProbabilities;
+  assetOverrides: Record<string, AssetOverride>;
+  auditLog: AuditLogEntry[];
+  snapshots: SavedSnapshot[];
+
+  // Ephemeral UI state
+  activeView: ActiveView;
+  sleeveFilter: SleeveFilter;
+  subSections: SubSectionState;
+  selectedAssetId: string | null;
+  briefModalOpen: boolean;
+  toastMessage: string | null;
+
+  // Actions
+  setRegimeIndicator: (indicatorId: string, value: number) => void;
+  resetRegimeIndicator: (indicatorId: string) => void;
+  importRegimeIndicators: (values: Record<string, number>) => void;
+  resetRegime: () => void;
+
+  setRiskIndicator: (indicatorId: string, value: number) => void;
+  resetRiskIndicator: (indicatorId: string) => void;
+  importRiskIndicators: (values: Record<string, number>) => void;
+  applyRiskEpisodePreset: (episodeId: HistoricalRiskEpisode['id']) => void;
+  resetRiskGauge: () => void;
+
+  setFxParam: (key: keyof FxParameters, value: number) => void;
+  toggleLinearBreakdown: () => void;
+  resetFx: () => void;
+
+  setScenarioProb: (key: ScenarioKey, value: number) => void;
+  resetScenarios: () => void;
+
+  setAssetTactical: (assetId: string, nextStance: number) => void;
+  resetAssetToModel: (assetId: string) => void;
+  setAssetStrategic: (assetId: string, strategic: StrategicStance) => void;
+  setAssetDriver: (assetId: string, driver: string) => void;
+
+  saveSnapshot: () => void;
+  restoreSnapshot: (snapshotId: string) => void;
+  deleteSnapshot: (snapshotId: string) => void;
+
+  setActiveView: (view: ActiveView) => void;
+  setSleeveFilter: (filter: SleeveFilter) => void;
+  setSubSection: <K extends keyof SubSectionState>(
+    pillar: K,
+    value: SubSectionState[K]
+  ) => void;
+  setSelectedAssetId: (assetId: string | null) => void;
+  setBriefModalOpen: (open: boolean) => void;
+  showToast: (msg: string) => void;
+  clearToast: () => void;
+}
+
+function buildDefaultOverrides(): Record<string, AssetOverride> {
+  const map: Record<string, AssetOverride> = {};
+  for (const a of BASELINE_ASSETS) {
+    map[a.id] = {
+      tacticalOverride: null,
+      strategic: a.defaultStrategic,
+      driver: a.defaultDriver,
+      mom: a.defaultMom,
+    };
+  }
+  return map;
+}
+
+function formatSgTimestamp(): string {
+  return new Date().toLocaleString('en-SG', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function deriveCioModels(input: {
+  regimeIndicatorOverrides?: Record<string, number>;
+  riskIndicatorOverrides?: Record<string, number>;
+  fx: FxParameters;
+  scenarios: ScenarioProbabilities;
+  assetOverrides: Record<string, AssetOverride>;
+}): DerivedCioState {
+  const regime = computeRegimeFromIndicators(input.regimeIndicatorOverrides ?? {});
+  const fxState = computeFxHedgeState(input.fx);
+  const p2FxContext = {
+    usdSgdHedgeReturnPct: fxState.usdSgd.exactReturnPct,
+    basisBps: input.fx.basisBps,
+  };
+  const riskOverrides = input.riskIndicatorOverrides ?? {};
+  const crisis = computeSystemicStress(riskOverrides, p2FxContext);
+  const roro = computeRoroAppetite(riskOverrides);
+  const riskPosture = synthesizeRiskPosture(crisis, roro);
+  const riskMatrix = computeDynamicRiskMatrix(crisis, roro);
+  const riskEpisodes = evaluateHistoricalRiskEpisodes(p2FxContext);
+  const scenarioMetrics = computeScenarioMetrics(BASELINE_ASSETS, input.scenarios);
+  const houseViewRows = computeHouseViewRows({
+    assets: BASELINE_ASSETS,
+    overrides: input.assetOverrides,
+    macroGrowthScore: regime.macroGrowthScore,
+    crisisScore: crisis.score,
+    roroScore: roro.score,
+    fxState,
+    scenarioMetrics,
+  });
+  const hedgedYieldRows = buildHedgedYieldRows(BASELINE_ASSETS, fxState);
+
+  return {
+    regime,
+    fxState,
+    crisis,
+    roro,
+    riskPosture,
+    riskMatrix,
+    riskEpisodes,
+    scenarioMetrics,
+    houseViewRows,
+    hedgedYieldRows,
+  };
+}
+
+const memoryFallback = new Map<string, string>();
+const safeStorage: StateStorage = {
+  getItem: (name) => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(name);
+    }
+    return memoryFallback.get(name) ?? null;
+  },
+  setItem: (name, value) => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(name, value);
+    } else {
+      memoryFallback.set(name, value);
+    }
+  },
+  removeItem: (name) => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(name);
+    } else {
+      memoryFallback.delete(name);
+    }
+  },
+};
+
+export const useCioStore = create<CioStoreState>()(
+  persist(
+    (set, get) => ({
+      regimeIndicatorOverrides: {},
+      riskIndicatorOverrides: {},
+      activeRiskEpisodeId: null,
+      fx: { ...DEFAULT_FX },
+      showLinearBreakdown: false,
+      scenarios: { ...DEFAULT_SCENARIO_PROBS },
+      assetOverrides: buildDefaultOverrides(),
+      auditLog: [],
+      snapshots: [],
+
+      activeView: 'all',
+      sleeveFilter: 'all',
+      subSections: {
+        p1: 'all',
+        p2: 'all',
+        p3: 'all',
+        p4: 'all',
+        p5: 'all',
+      },
+      selectedAssetId: 'eq-us',
+      briefModalOpen: false,
+      toastMessage: null,
+
+      setRegimeIndicator: (indicatorId, value) =>
+        set((state) => {
+          const def = REGIME_INDICATORS.find((d) => d.id === indicatorId);
+          if (!def || !Number.isFinite(value)) return state;
+          const clamped = Math.min(def.max, Math.max(def.min, value));
+          const next = { ...state.regimeIndicatorOverrides };
+          if (Math.abs(clamped - def.currentValue) <= 1e-6) {
+            delete next[indicatorId];
+          } else {
+            next[indicatorId] = clamped;
+          }
+          return { regimeIndicatorOverrides: next };
+        }),
+
+      resetRegimeIndicator: (indicatorId) =>
+        set((state) => {
+          const next = { ...state.regimeIndicatorOverrides };
+          delete next[indicatorId];
+          return { regimeIndicatorOverrides: next };
+        }),
+
+      importRegimeIndicators: (values) =>
+        set((state) => {
+          const next = { ...state.regimeIndicatorOverrides };
+          let applied = 0;
+          for (const [id, val] of Object.entries(values)) {
+            if (id in DEFAULT_REGIME_INDICATOR_VALUES && Number.isFinite(val)) {
+              const baseline = DEFAULT_REGIME_INDICATOR_VALUES[id];
+              if (Math.abs(val - baseline) <= 1e-6) {
+                delete next[id];
+              } else {
+                next[id] = val;
+              }
+              applied += 1;
+            }
+          }
+          return {
+            regimeIndicatorOverrides: next,
+            toastMessage:
+              applied > 0
+                ? `Imported ${applied} macro indicator${applied > 1 ? 's' : ''} into Pillar 1`
+                : state.toastMessage,
+          };
+        }),
+
+      resetRegime: () =>
+        set({
+          regimeIndicatorOverrides: {},
+          toastMessage: 'Pillar 1 indicators reset to Dec 5, 2026 baseline',
+        }),
+
+      setRiskIndicator: (indicatorId, value) =>
+        set((state) => {
+          const def = ALL_RISK_INDICATORS.find((d) => d.id === indicatorId);
+          if (!def || !Number.isFinite(value)) return state;
+          const clamped = Math.min(def.max, Math.max(def.min, value));
+          const next = { ...state.riskIndicatorOverrides };
+          if (Math.abs(clamped - def.currentValue) <= 1e-6) {
+            delete next[indicatorId];
+          } else {
+            next[indicatorId] = clamped;
+          }
+          return { riskIndicatorOverrides: next, activeRiskEpisodeId: null };
+        }),
+
+      resetRiskIndicator: (indicatorId) =>
+        set((state) => {
+          const next = { ...state.riskIndicatorOverrides };
+          delete next[indicatorId];
+          return { riskIndicatorOverrides: next, activeRiskEpisodeId: null };
+        }),
+
+      importRiskIndicators: (values) =>
+        set((state) => {
+          const next = { ...state.riskIndicatorOverrides };
+          let applied = 0;
+          for (const [id, val] of Object.entries(values)) {
+            if (id in DEFAULT_RISK_INDICATOR_VALUES && Number.isFinite(val)) {
+              const baseline = DEFAULT_RISK_INDICATOR_VALUES[id];
+              if (Math.abs(val - baseline) <= 1e-6) {
+                delete next[id];
+              } else {
+                next[id] = val;
+              }
+              applied += 1;
+            }
+          }
+          return {
+            riskIndicatorOverrides: next,
+            activeRiskEpisodeId: null,
+            toastMessage:
+              applied > 0
+                ? `Imported ${applied} risk signal${applied > 1 ? 's' : ''} into Pillar 2`
+                : state.toastMessage,
+          };
+        }),
+
+      applyRiskEpisodePreset: (episodeId) =>
+        set(() => {
+          const episode = RISK_HISTORICAL_EPISODES.find((ep) => ep.id === episodeId);
+          if (!episode) return {};
+          return {
+            riskIndicatorOverrides: { ...episode.values },
+            activeRiskEpisodeId: episode.id,
+            toastMessage: `Replaying historical risk regime: ${episode.label}`,
+          };
+        }),
+
+      resetRiskGauge: () =>
+        set({
+          riskIndicatorOverrides: {},
+          activeRiskEpisodeId: null,
+          toastMessage: 'Pillar 2 stress & RORO signals reset to Dec 5, 2026 baseline',
+        }),
+
+      setFxParam: (key, value) =>
+        set((state) => ({
+          fx: { ...state.fx, [key]: value },
+        })),
+
+      toggleLinearBreakdown: () =>
+        set((state) => ({ showLinearBreakdown: !state.showLinearBreakdown })),
+
+      resetFx: () =>
+        set({
+          fx: { ...DEFAULT_FX },
+          toastMessage: 'FX & short rates reset to Dec 5 market levels',
+        }),
+
+      setScenarioProb: (key, value) =>
+        set((state) => ({
+          scenarios: rebalanceScenarioProbabilities(state.scenarios, key, value),
+        })),
+
+      resetScenarios: () =>
+        set({
+          scenarios: { ...DEFAULT_SCENARIO_PROBS },
+          toastMessage: 'Scenario probabilities reset to 55% / 20% / 25%',
+        }),
+
+      setAssetTactical: (assetId, nextStance) => {
+        const state = get();
+        const derived = deriveCioModels(state);
+        const row = derived.houseViewRows.find((r) => r.asset.id === assetId);
+        if (!row) return;
+
+        const priorStance = row.effectiveStance;
+        const clampedNext = Math.max(0, Math.min(4, nextStance));
+        const nextMom =
+          clampedNext > priorStance
+            ? 'up'
+            : clampedNext < priorStance
+            ? 'down'
+            : 'flat';
+        const isResetToModel = clampedNext === row.modelStance;
+
+        const existing = state.assetOverrides[assetId] ?? {
+          tacticalOverride: null,
+          strategic: row.asset.defaultStrategic,
+          driver: row.asset.defaultDriver,
+          mom: row.asset.defaultMom,
+        };
+
+        const logEntry: AuditLogEntry = {
+          id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: formatSgTimestamp(),
+          assetId,
+          assetName: row.asset.name,
+          priorStance,
+          newStance: clampedNext,
+          modelBaseline: row.modelStance,
+          action: isResetToModel ? 'reset-to-model' : 'override',
+        };
+
+        set({
+          assetOverrides: {
+            ...state.assetOverrides,
+            [assetId]: {
+              ...existing,
+              tacticalOverride: isResetToModel ? null : clampedNext,
+              mom: nextMom,
+            },
+          },
+          auditLog:
+            priorStance === clampedNext
+              ? state.auditLog
+              : [logEntry, ...state.auditLog].slice(0, 100),
+          toastMessage: `${row.asset.name} set to ${STANCE_LABELS[clampedNext]}${
+            isResetToModel ? ' (Aligned w/ Model)' : ' (CIO Override)'
+          }`,
+        });
+      },
+
+      resetAssetToModel: (assetId) => {
+        const state = get();
+        const derived = deriveCioModels(state);
+        const row = derived.houseViewRows.find((r) => r.asset.id === assetId);
+        if (!row || !row.isOverridden) return;
+
+        const existing = state.assetOverrides[assetId];
+        const logEntry: AuditLogEntry = {
+          id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: formatSgTimestamp(),
+          assetId,
+          assetName: row.asset.name,
+          priorStance: row.effectiveStance,
+          newStance: row.modelStance,
+          modelBaseline: row.modelStance,
+          action: 'reset-to-model',
+        };
+
+        set({
+          assetOverrides: {
+            ...state.assetOverrides,
+            [assetId]: {
+              ...existing,
+              tacticalOverride: null,
+              mom:
+                row.modelStance > row.effectiveStance
+                  ? 'up'
+                  : row.modelStance < row.effectiveStance
+                  ? 'down'
+                  : 'flat',
+            },
+          },
+          auditLog: [logEntry, ...state.auditLog].slice(0, 100),
+          toastMessage: `${row.asset.name} restored to Model Baseline (${STANCE_LABELS[row.modelStance]})`,
+        });
+      },
+
+      setAssetStrategic: (assetId, strategic) =>
+        set((state) => {
+          const asset = BASELINE_ASSETS.find((a) => a.id === assetId);
+          if (!asset) return state;
+          const existing = state.assetOverrides[assetId] ?? {
+            tacticalOverride: null,
+            strategic: asset.defaultStrategic,
+            driver: asset.defaultDriver,
+            mom: asset.defaultMom,
+          };
+          return {
+            assetOverrides: {
+              ...state.assetOverrides,
+              [assetId]: { ...existing, strategic },
+            },
+          };
+        }),
+
+      setAssetDriver: (assetId, driver) =>
+        set((state) => {
+          const asset = BASELINE_ASSETS.find((a) => a.id === assetId);
+          if (!asset) return state;
+          const existing = state.assetOverrides[assetId] ?? {
+            tacticalOverride: null,
+            strategic: asset.defaultStrategic,
+            driver: asset.defaultDriver,
+            mom: asset.defaultMom,
+          };
+          return {
+            assetOverrides: {
+              ...state.assetOverrides,
+              [assetId]: { ...existing, driver },
+            },
+          };
+        }),
+
+      saveSnapshot: () => {
+        const state = get();
+        const derived = deriveCioModels(state);
+        const snap: SavedSnapshot = {
+          id: `snap_${Date.now()}`,
+          timestamp: formatSgTimestamp(),
+          usdHedgeReturnPct: derived.fxState.usdSgd.exactReturnPct,
+          regimeLabel: derived.regime.activeRegime,
+          crisisScore: derived.crisis.score,
+          roroScore: derived.roro.score,
+          fx: { ...state.fx },
+          scenarios: { ...state.scenarios },
+          regimeIndicatorOverrides: { ...state.regimeIndicatorOverrides },
+          riskIndicatorOverrides: { ...state.riskIndicatorOverrides },
+          assetOverrides: JSON.parse(JSON.stringify(state.assetOverrides)),
+        };
+        set({
+          snapshots: [snap, ...state.snapshots].slice(0, 25),
+          toastMessage: 'CIO View snapshot saved',
+        });
+      },
+
+      restoreSnapshot: (snapshotId) => {
+        const state = get();
+        const snap = state.snapshots.find((s) => s.id === snapshotId);
+        if (!snap) return;
+        set({
+          fx: { ...snap.fx },
+          scenarios: { ...snap.scenarios },
+          regimeIndicatorOverrides: { ...(snap.regimeIndicatorOverrides ?? {}) },
+          riskIndicatorOverrides: { ...(snap.riskIndicatorOverrides ?? {}) },
+          activeRiskEpisodeId: null,
+          assetOverrides: JSON.parse(JSON.stringify(snap.assetOverrides)),
+          toastMessage: `Restored snapshot from ${snap.timestamp}`,
+        });
+      },
+
+      deleteSnapshot: (snapshotId) =>
+        set((state) => ({
+          snapshots: state.snapshots.filter((s) => s.id !== snapshotId),
+          toastMessage: 'Snapshot deleted',
+        })),
+
+      setActiveView: (activeView) => set({ activeView }),
+      setSleeveFilter: (sleeveFilter) => set({ sleeveFilter }),
+      setSubSection: (pillar, value) =>
+        set((state) => ({
+          subSections: { ...state.subSections, [pillar]: value },
+        })),
+      setSelectedAssetId: (selectedAssetId) => set({ selectedAssetId }),
+      setBriefModalOpen: (briefModalOpen) => set({ briefModalOpen }),
+      showToast: (toastMessage) => set({ toastMessage }),
+      clearToast: () => set({ toastMessage: null }),
+    }),
+    {
+      name: 'sg_cio_dashboard_v2',
+      storage: createJSONStorage(() => safeStorage),
+      partialize: (state) => ({
+        regimeIndicatorOverrides: state.regimeIndicatorOverrides,
+        riskIndicatorOverrides: state.riskIndicatorOverrides,
+        fx: state.fx,
+        showLinearBreakdown: state.showLinearBreakdown,
+        scenarios: state.scenarios,
+        assetOverrides: state.assetOverrides,
+        auditLog: state.auditLog,
+        snapshots: state.snapshots,
+      }),
+    }
+  )
+);

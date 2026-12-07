@@ -1,0 +1,68 @@
+---
+name: cio-singapore-standards
+description: Domain standards, quantitative model formulas, executive visual tokens, and modular architecture rules for the Singapore Multi-Asset CIO House View Dashboard.
+---
+
+# Singapore Multi-Asset CIO Dashboard Standards
+
+## 1. Core Architectural & Design Principles
+- **Strict Separation of Observation vs. Conviction:** Keep objective market indicators and quantitative model outputs decoupled from manual CIO committee overrides. Display **Model Baseline** vs. **CIO Override** whenever a user edits a stance.
+- **Modular Pillar Isolation:** Every pillar lives in its own directory under `src/pillars/<pillar-id>/` with cleanly separated files:
+  - `model.ts` (pure TypeScript math, zero React/DOM imports)
+  - `model.test.ts` (Vitest unit tests covering edge cases and baseline parity)
+  - `components/` (individual sub-section cards that can render standalone or inside the pillar)
+  - `index.tsx` (pillar container assembling its sub-sections)
+- **Sub-Section Granularity:** Users must be able to view (a) the full Executive Board, (b) a single Pillar, or (c) toggle individual sub-sections within a pillar (e.g., Quadrant Chart vs. Sub-Score Bars; Crisis Meter vs. Risk-On Matrix).
+- **SGD Base Investor Lens:** Every foreign fixed income and private credit yield must display both Local Unhedged Yield and **SGD-Hedged Yield** benchmarked in bps against **SG 10Y SGS (2.23%)**.
+
+## 2. Visual & Typography Tokens (Executive Style)
+- **Header:** `bg-slate-950 text-white border-b-2 border-red-600 sticky top-0`
+- **Primary Accent:** Red (`#dc2626` / `red-600`) for active tabs, Pillar 3 badge, and primary CTA buttons.
+- **Surface & Borders:** Page `bg-slate-50`, cards `bg-white rounded-xl border border-slate-200 shadow-sm`.
+- **Typography:** `Inter` sans-serif; apply `tabular-nums` to all numeric KPIs, yields, basis points, and tables.
+- **5-Dot Conviction Scale (Index 0–4):**
+  - `0`: Strong UW (`rose-700 / rose-50 / rose-200`)
+  - `1`: UW (`orange-700 / orange-50 / orange-200`)
+  - `2`: Neutral (`slate-700 / slate-100 / slate-200`)
+  - `3`: OW (`blue-700 / blue-50 / blue-200`)
+  - `4`: Strong OW (`emerald-700 / emerald-50 / emerald-200`)
+
+## 3. Quantitative Model Specifications (Pure TypeScript)
+
+### Pillar 1 — Macro & Micro Regime (`src/pillars/p1-regime/model.ts`)
+- **Model:** Composite Z-Score Diffusion mapped via Normal CDF:
+  $$\text{Score} = 100 \times \Phi\left(\sum w_i \cdot \text{clamp}(z_i, -2.5, 2.5)\right)$$
+- **Outputs:** Four 0–100 sub-scores (Macro Growth, Inflation & Policy, Micro/Earnings, Liquidity & Real Rates), 2x2 Quadrant `(x, y)` coordinates for `3M Ago`, `1M Ago`, `Today`, and active regime label (`Goldilocks`, `Reflation / Late-Cycle`, `Stagflation`, `Slowdown`).
+
+### Pillar 2 — Overall Risk Gauge (`src/pillars/p2-risk-gauge/model.ts`)
+- **Engine 2A — Systemic Crisis Stress Index (FSI, 0–100):** Log-normal & polarity-adjusted Z-score standardization across 6 pure market-stress plumbing channels (`CBOE VIX`, `VIX/VIX3M Term Ratio`, `ICE BofA MOVE Index`, `US HY OAS`, `Asia/EM HY OAS`, `USD/SGD Funding Stress` synced live with Pillar 4 negative Cross-Currency Basis) mapped via right-shifted Normal CDF ($z_0 = +0.55$) + **Contagion Breadth Amplifier** ($+3$ pts per channel above $+1\sigma$ when $\ge 3$ fire simultaneously). Policy carry (`SOFR - SORA`) is tracked transparently in an independent **SGD Carry Watch** badge.
+  - Bands: `0–40` Low Stress (Emerald), `41–65` Policy Watch (Amber), `66–100` Systemic Crisis (Rose).
+- **Engine 2B — Cross-Asset Risk-On / Risk-Off Appetite (RORO, 0–100):** Bidirectional Composite Z-Score Diffusion across 8 cross-asset signals in 4 domains (`Equity Internals`, `APAC/EM Appetite`, `Credit & Cyclicals`, `FX Carry & Havens`) plus a standalone **Gold Safe-Haven Decoupling** monitor (GS RAI ex-Gold lens). Synthesizes a 2D Risk Posture (`Stress × RORO`, including `Fragile Divergence Warning`) and wires live into Pillar 3 `T_Momentum`.
+  - Bands: `0–24` Deep Risk-Off, `25–42` Risk-Off, `43–57` Neutral / Selective, `58–77` Constructive Risk-On, `78–100` Stretched Euphoria.
+- **Engine 2C — Dynamic Sleeve Risk-On / Risk-Off Matrix:** Live 6-sleeve engine combining live Trend/Momentum, 10Y Valuation Percentile (`Cheap`, `Fair`, `Rich`), and a **Systemic Crisis Override Gate** when Stress $\ge 66$.
+
+### Pillar 3 — CIO House View Matrix (`src/pillars/p3-house-view/model.ts`)
+- **Tactical 6–12M Scorecard:** Weighted 4-factor score on `[-2, +2]`:
+  $$\text{Score} = 0.25 M_{\text{Regime}} + 0.30 F_{\text{Carry/EPS}} + 0.25 V_{\text{Valuation}} + 0.20 T_{\text{Momentum}}$$
+  - Map to 5-dot index: `<-1.0 -> 0`, `[-1.0, -0.35) -> 1`, `[-0.35, 0.35] -> 2`, `(0.35, 1.0] -> 3`, `>1.0 -> 4`.
+  - Allow manual CIO 5-dot override while preserving the quantitative baseline badge and tracking MoM delta (`up`, `down`, `flat`) plus an immutable **Conviction Audit Log**.
+
+### Pillar 4 — Currency & FX Hedge Cost (`src/pillars/p4-fx-hedge/model.ts`)
+- **Exact Compounding CIP Hedge Return (Foreign -> SGD):**
+  $$\text{HedgeReturn}_{\text{FX}\to\text{SGD}} = \left(\frac{1 + r_{\text{SORA}}}{1 + r_{\text{Foreign}}} - 1\right) + \frac{\text{basisBps}}{10000}$$
+- **Net SGD-Hedged Yield:** `localYield + HedgeReturn` (for `USD` and `AUD` sleeves; `0` hedge drag for `SGD`).
+- **Pickup vs. SG 10Y SGS:** `(hedgedYield - sg10yYield) * 100` in bps.
+- **MAS S$NEER Overlay:** Compute dynamic equity hedge ratio recommendation (`0–50%`) based on S$NEER band position (`-2.0%` to `+2.0%`) while locking FI & Private Credit at `90–100%`.
+
+### Pillar 5 — 6–12M Forward Risk Scenarios (`src/pillars/p5-scenarios/model.ts`)
+- **Probability-Weighted Expected Return Tree:** Enforce `p_base + p_upside + p_downside = 100%` (auto-rebalance remaining weights when one slider moves).
+- Compute `E[R_i] = sum(p_s * R_{i,s})` for each asset class and emit a live scenario delta badge into Pillar 3 whenever downside stress changes an asset's expected return sign.
+
+## 4. Baseline Market Data Parity (Dec 5, 2026)
+Seed `src/data/baselineDec2026.ts` with exact values from `legacy/cio_singapore_dashboard.html`:
+- **Anchors:** US 10Y `4.93%`, SG 10Y SGS `2.23%`, AU 10Y ACGB `4.86%`, USD/SGD `1.2957`, AUD/SGD `0.8529`, SOFR `3.93%`, SORA `1.43%`, RBA `4.85%`, S&P 500 `7,344.73 (17.1x)`, SG STI `4,972.75`, VIX `19.74`, US HY OAS `368 bps`, NY Fed Rec `17.8%`, 10Y Real TIPS `2.78%`, Gold `$3,633.82`.
+- **10 Core Assets:** US Equities, Asia ex-Japan Equities, China Equities, Singapore Equities, US Long-Term Gov Rates, SG Long-Term Gov Rates, AU Long-Term Gov Rates, IG Credit (`5.92%`), HY Credit (`8.61%`), Senior Direct Lending (`9.00%`).
+
+## 5. Verification Gate
+- Every `model.ts` change must pass `npm run test` (Vitest) with zero warnings.
+- Before marking any UI task complete, open the running dev server in the built-in browser to verify: (1) zero console errors, (2) interactive FX sliders recalculate Pillar 3 and Pillar 4 live, (3) Scenario sliders sum to 100% and update Pillar 3 expected returns, and (4) CIO Brief Markdown export reflects live edits.

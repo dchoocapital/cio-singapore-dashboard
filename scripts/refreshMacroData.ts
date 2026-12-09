@@ -10,18 +10,18 @@
  *   node --experimental-strip-types scripts/refreshMacroData.ts --dry-run
  *
  * Official Series Covered Automatically:
- *   - us-core-pce  : FRED PCEPILFE (YoY % calculated from t vs t-12)
- *   - us-5y5y      : FRED T5YIFR (%)
- *   - policy-bias  : FRED DGS2 minus FRED SOFR (bps)
- *   - us-10y-real  : FRED DFII10 (%)
- *   - dxy          : FRED DTWEXBGS (Broad USD proxy; replace with ICE DXY if licensed)
- *   - us-hy-oas    : FRED BAMLH0A0HYM2 (% converted to bps)
- *   - sg-sora      : MAS Domestic Interest Rates Open API (3M Compounded SORA, %)
- *   - sg-core-cpi  : SingStat TableBuilder API M213801 (YoY %)
- *   - sg-gdp       : SingStat TableBuilder API M015791 (YoY %)
+ *   - us-cfnai       : FRED CFNAIMA3 (Chicago Fed National Activity Index, 3M Moving Avg)
+ *   - us-core-pce    : FRED PCEPILFE (YoY % calculated from t vs t-12)
+ *   - us-core-pce-3m : FRED PCEPILFE (3M Annualized SAAR % calculated from (t / t-3)^4 - 1)
+ *   - us-5y5y        : FRED T5YIFR (%)
+ *   - us-10y-real    : FRED DFII10 (%)
+ *   - broad-usd      : FRED DTWEXBGS (Fed Broad Trade-Weighted USD Index)
+ *   - us-hy-oas      : FRED BAMLH0A0HYM2 (% converted to bps)
+ *   - sg-sora        : MAS Domestic Interest Rates Open API (3M Compounded SORA, %)
+ *   - sg-core-cpi    : SingStat TableBuilder API M213801 (MAS Core CPI YoY %)
  *
- * Proprietary / Survey Series (manual / Bloomberg / FactSet CSV merge):
- *   - us-pmi, au-gdp, asia-pmi, sp500-eps-yoy, sp500-eps-beat, sp500-fwd-pe, apxj-eps-rev
+ * Survey & Consensus Series (manual / S&P Global / SIPMM / FactSet / IBES merge):
+ *   - us-pmi, dm-ex-us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -129,23 +129,23 @@ async function run(): Promise<void> {
       asOf: '2026-12-05',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 5, 2026 baseline template)',
+        mode: 'dry-run (Dec 5, 2026 upgraded 16-indicator baseline template)',
       },
       indicators: {
         'us-pmi': 54.6,
-        'sg-gdp': 3.6,
-        'au-gdp': 1.9,
-        'asia-pmi': 52.3,
+        'us-cfnai': 0.22,
+        'dm-ex-us-pmi': 51.8,
+        'sg-sipmm-pmi': 50.8,
         'us-core-pce': 3.2,
-        'sg-core-cpi': 1.9,
+        'us-core-pce-3m': 3.1,
         'us-5y5y': 2.33,
-        'policy-bias': 5,
-        'sp500-eps-yoy': 32.9,
-        'sp500-eps-beat': 84.0,
-        'sp500-fwd-pe': 17.1,
+        'sg-core-cpi': 1.9,
+        'sp500-ntm-eps': 15.8,
+        'sp500-eps-rev': 4.8,
+        'sp500-op-margin': 13.4,
         'apxj-eps-rev': 0.3,
         'us-10y-real': 2.78,
-        dxy: 104.68,
+        'broad-usd': 124.5,
         'us-hy-oas': 368,
         'sg-sora': 1.43,
       },
@@ -173,36 +173,40 @@ async function run(): Promise<void> {
     notes.push('FRED_API_KEY not set — skipped FRED US macro/rate series.');
   } else {
     try {
-      const [pce, bei5y5y, dgs2, sofr, real10y, dxyProxy, hyOas] = await Promise.all([
+      const [cfnai, pce, bei5y5y, real10y, broadUsd, hyOas] = await Promise.all([
+        fetchFredSeries('CFNAIMA3', fredKey, 5),
         fetchFredSeries('PCEPILFE', fredKey, 15),
         fetchFredSeries('T5YIFR', fredKey, 5),
-        fetchFredSeries('DGS2', fredKey, 5),
-        fetchFredSeries('SOFR', fredKey, 5),
         fetchFredSeries('DFII10', fredKey, 5),
         fetchFredSeries('DTWEXBGS', fredKey, 5),
         fetchFredSeries('BAMLH0A0HYM2', fredKey, 5),
       ]);
 
+      if (cfnai[0]) {
+        indicators['us-cfnai'] = Number(cfnai[0].value.toFixed(2));
+        sources['us-cfnai'] = `FRED:CFNAIMA3 (${cfnai[0].date})`;
+      }
       if (pce.length >= 13) {
-        const yoy = ((pce[0].value / pce[12].value) - 1) * 100;
+        const yoy = (pce[0].value / pce[12].value - 1) * 100;
         indicators['us-core-pce'] = Number(yoy.toFixed(1));
-        sources['us-core-pce'] = `FRED:PCEPILFE (${pce[0].date})`;
+        sources['us-core-pce'] = `FRED:PCEPILFE YoY (${pce[0].date})`;
+      }
+      if (pce.length >= 4) {
+        const saar3m = (Math.pow(pce[0].value / pce[3].value, 4) - 1) * 100;
+        indicators['us-core-pce-3m'] = Number(saar3m.toFixed(1));
+        sources['us-core-pce-3m'] = `FRED:PCEPILFE 3M SAAR (${pce[0].date})`;
       }
       if (bei5y5y[0]) {
         indicators['us-5y5y'] = Number(bei5y5y[0].value.toFixed(2));
         sources['us-5y5y'] = `FRED:T5YIFR (${bei5y5y[0].date})`;
       }
-      if (dgs2[0] && sofr[0]) {
-        indicators['policy-bias'] = Math.round((dgs2[0].value - sofr[0].value) * 100);
-        sources['policy-bias'] = `FRED:DGS2-SOFR (${dgs2[0].date})`;
-      }
       if (real10y[0]) {
         indicators['us-10y-real'] = Number(real10y[0].value.toFixed(2));
         sources['us-10y-real'] = `FRED:DFII10 (${real10y[0].date})`;
       }
-      if (dxyProxy[0]) {
-        indicators.dxy = Number(dxyProxy[0].value.toFixed(2));
-        sources.dxy = `FRED:DTWEXBGS (${dxyProxy[0].date})`;
+      if (broadUsd[0]) {
+        indicators['broad-usd'] = Number(broadUsd[0].value.toFixed(1));
+        sources['broad-usd'] = `FRED:DTWEXBGS (${broadUsd[0].date})`;
       }
       if (hyOas[0]) {
         indicators['us-hy-oas'] = Math.round(hyOas[0].value * 100);
@@ -234,7 +238,7 @@ async function run(): Promise<void> {
   }
 
   notes.push(
-    'Survey & equity consensus indicators (us-pmi, asia-pmi, au-gdp, sg-gdp, sp500-eps-yoy, sp500-eps-beat, sp500-fwd-pe, apxj-eps-rev) retain baseline values unless merged manually.'
+    'Survey & equity consensus indicators (us-pmi, dm-ex-us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev) retain baseline values unless merged manually.'
   );
 
   const output: MacroSnapshotOutput = {

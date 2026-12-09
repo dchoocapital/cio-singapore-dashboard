@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   ChevronRight,
@@ -17,6 +17,49 @@ import type { HouseViewComputedRow } from '../model';
 interface HouseViewTableProps {
   rows: HouseViewComputedRow[];
   fxState?: FxModelOutput;
+}
+
+function AutoGrowDriverTextarea({
+  ariaLabel,
+  value,
+  onChange,
+}: {
+  ariaLabel: string;
+  value: string;
+  onChange: (nextValue: string) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const syncHeight = () => {
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(el.scrollHeight, 44)}px`;
+    };
+    syncHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== lastWidth) {
+        lastWidth = el.clientWidth;
+        syncHeight();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={2}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full min-h-[44px] text-xs leading-snug text-slate-700 bg-transparent hover:bg-white focus:bg-white border border-transparent hover:border-slate-200 focus:border-blue-500 rounded-md px-2 py-1.5 focus:outline-none resize-y overflow-hidden"
+    />
+  );
 }
 
 export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
@@ -40,13 +83,13 @@ export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
       <table className="w-full text-left border-collapse">
         <thead>
           <tr className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
-            <th className="py-3 px-4">Asset Class / Market</th>
-            <th className="py-3 px-3 text-center">6–12M Tactical (UW → OW)</th>
+            <th className="py-3 px-3">Asset Class / Market</th>
+            <th className="py-3 px-2.5 text-center">6–12M Tactical (UW → OW)</th>
             <th className="py-3 px-2 text-center">MoM</th>
-            <th className="py-3 px-3">3–5Y Strat.</th>
+            <th className="py-3 px-2.5">3–5Y Strat.</th>
             <th className="py-3 px-3">Key Metric / SGD-Hedged</th>
-            <th className="py-3 px-3 text-right">12M E[R]</th>
-            <th className="py-3 px-4 min-w-[230px]">
+            <th className="py-3 px-2.5 text-right">12M E[R]</th>
+            <th className="py-3 px-3 min-w-[300px] lg:min-w-[350px]">
               CIO Driver &amp; Risk Trigger (Editable)
             </th>
           </tr>
@@ -308,14 +351,12 @@ export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
                   </td>
 
                   {/* Editable CIO Driver */}
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        aria-label={`CIO Driver for ${asset.name}`}
+                  <td className="py-2.5 px-3 align-top">
+                    <div className="flex items-start gap-1.5">
+                      <AutoGrowDriverTextarea
+                        ariaLabel={`CIO Driver for ${asset.name}`}
                         value={row.driver}
-                        onChange={(e) => setAssetDriver(asset.id, e.target.value)}
-                        className="w-full text-xs text-slate-700 bg-transparent hover:bg-white focus:bg-white border border-transparent hover:border-slate-200 focus:border-blue-500 rounded-md px-2 py-1 focus:outline-none"
+                        onChange={(nextVal) => setAssetDriver(asset.id, nextVal)}
                       />
                       <button
                         type="button"
@@ -323,7 +364,7 @@ export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
                           setSelectedAssetId(isSelected ? null : asset.id)
                         }
                         title="Open 4-factor scorecard"
-                        className={`p-1 rounded border transition shrink-0 ${
+                        className={`p-1 mt-1 rounded border transition shrink-0 ${
                           isSelected
                             ? 'bg-red-50 border-red-200 text-red-600'
                             : 'border-transparent text-slate-400 hover:text-slate-700 hover:bg-slate-100'

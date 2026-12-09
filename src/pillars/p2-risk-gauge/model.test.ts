@@ -22,14 +22,23 @@ import {
 } from './model';
 
 describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Model', () => {
-  it('enforces indicator weights summing to 1.00 in both Stress and RORO engines', () => {
+  it('enforces indicator weights summing to 1.00 and purified ex-Gold / tenor-matched metadata', () => {
     const stressWt = STRESS_INDICATORS.reduce((acc, d) => acc + d.weight, 0);
     const roroWt = RORO_INDICATORS.reduce((acc, d) => acc + d.weight, 0);
     expect(stressWt).toBeCloseTo(1.0, 6);
     expect(roroWt).toBeCloseTo(1.0, 6);
+
+    const fundingDef = STRESS_INDICATORS.find((d) => d.id === 'usd-sgd-funding')!;
+    expect(fundingDef.seriesCode).toBe('FRED:DCPF3M-DGS3MO+CCS');
+
+    expect(RORO_INDICATORS.some((d) => d.id === 'copper-3m')).toBe(true);
+    expect(RORO_INDICATORS.some((d) => d.id === 'copper-gold-3m')).toBe(false);
+    expect(RORO_INDICATORS.find((d) => d.id === 'cyclical-def')?.seriesCode).toBe(
+      'YAHOO:SPHB/SPLV_3M'
+    );
   });
 
-  it('produces Low Stress (~34/100) and Neutral/Selective RORO (~55/100) at Dec 5, 2026 baseline', () => {
+  it('produces 20Y-calibrated Low Stress (~22/100) and Neutral/Selective RORO (~55/100) at Dec 5, 2026 baseline', () => {
     const fxState = computeFxHedgeState(DEFAULT_FX);
     const stress = computeSystemicStress(
       {},
@@ -39,7 +48,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     const posture = synthesizeRiskPosture(stress, roro);
 
     expect(stress.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(stress.score).toBe(34);
+    expect(stress.score).toBe(22);
     expect(stress.band).toBe('Low Stress');
     expect(stress.tone).toBe('emerald');
     expect(stress.tripwires).toHaveLength(6);
@@ -73,13 +82,13 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
       vix: 42,
       'vix-term': 1.15,
       move: 135,
-      'us-hy-oas': 640,
-      'asia-hy-oas': 760,
+      'us-hy-oas': 750,
+      'asia-hy-oas': 800,
       'usd-sgd-funding': 55,
     });
     expect(broad.breachedCount).toBe(6);
     expect(broad.contagionBonus).toBe(12);
-    expect(broad.score).toBeGreaterThanOrEqual(85);
+    expect(broad.score).toBeGreaterThanOrEqual(80);
     expect(broad.band).toBe('Systemic Crisis');
   });
 
@@ -88,7 +97,6 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
       {},
       { usdSgdHedgeReturnPct: -2.41, basisBps: 0 }
     );
-    // Moving SOFR-SORA policy carry alone updates SGD Carry Watch without falsely triggering Systemic Crisis
     const widePolicyCarry = computeSystemicStress(
       {},
       { usdSgdHedgeReturnPct: -3.86, basisBps: 0 }
@@ -97,7 +105,6 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(widePolicyCarry.sgdCarryWatch.tone).toBe('rose');
     expect(widePolicyCarry.sgdCarryWatch.valueText).toBe('-3.86%');
 
-    // Negative Cross-Currency Basis (-60 bps USD dollar shortage) directly spikes Funding Stress & Crisis Score
     const fundingSqueeze = computeSystemicStress(
       {},
       { usdSgdHedgeReturnPct: -3.01, basisBps: -60 }
@@ -144,30 +151,42 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(posture.label).toBe('Fragile Divergence Warning');
   });
 
-  it('evaluates historical risk episodes accurately (Dec 25 Risk-On, Aug 24 Policy Watch, Mar 20 Systemic Crisis)', () => {
+  it('evaluates all 7 historical risk episodes across the full 20-year regime spectrum', () => {
     const episodes = evaluateHistoricalRiskEpisodes();
+    expect(episodes).toHaveLength(7);
     expect(episodes).toHaveLength(RISK_HISTORICAL_EPISODES.length);
 
-    const dec25 = episodes.find((e) => e.id === 'dec-2025')!;
-    const aug24 = episodes.find((e) => e.id === 'aug-2024')!;
-    const oct22 = episodes.find((e) => e.id === 'oct-2022')!;
-    const mar20 = episodes.find((e) => e.id === 'mar-2020')!;
+    const byId = Object.fromEntries(episodes.map((e) => [e.id, e]));
 
-    expect(dec25.stressBand).toBe('Low Stress');
-    expect(dec25.roroRegime).toBe('Constructive Risk-On');
+    expect(byId['dec-2025'].stressBand).toBe('Low Stress');
+    expect(byId['dec-2025'].stressScore).toBeLessThan(20);
+    expect(byId['dec-2025'].roroRegime).toBe('Constructive Risk-On');
 
-    expect(aug24.stressBand).toBe('Policy Watch');
-    expect(aug24.roroRegime).toBe('Risk-Off');
+    expect(byId['nov-2021'].stressBand).toBe('Low Stress');
+    expect(byId['nov-2021'].roroScore).toBeGreaterThanOrEqual(78);
+    expect(byId['nov-2021'].roroRegime).toBe('Stretched Euphoria');
 
-    expect(oct22.stressBand).toBe('Systemic Crisis');
-    expect(oct22.roroRegime).toBe('Deep Risk-Off');
+    expect(byId['aug-2024'].stressBand).toBe('Policy Watch');
+    expect(byId['aug-2024'].roroRegime).toBe('Risk-Off');
 
-    expect(mar20.stressBand).toBe('Systemic Crisis');
-    expect(mar20.breachedCount).toBe(6);
-    expect(mar20.roroRegime).toBe('Deep Risk-Off');
+    expect(byId['mar-2023'].stressBand).toBe('Policy Watch');
+
+    // Oct 2022 sovereign rate bear market must land in Policy Watch (NOT Systemic Crisis)
+    expect(byId['oct-2022'].stressBand).toBe('Policy Watch');
+    expect(byId['oct-2022'].roroRegime).toBe('Deep Risk-Off');
+
+    expect(byId['mar-2020'].stressBand).toBe('Systemic Crisis');
+    expect(byId['mar-2020'].stressScore).toBeGreaterThanOrEqual(90);
+    expect(byId['mar-2020'].breachedCount).toBe(6);
+    expect(byId['mar-2020'].roroRegime).toBe('Deep Risk-Off');
+
+    expect(byId['oct-2008'].stressBand).toBe('Systemic Crisis');
+    expect(byId['oct-2008'].stressScore).toBeGreaterThanOrEqual(95);
+    expect(byId['oct-2008'].breachedCount).toBe(6);
+    expect(byId['oct-2008'].roroRegime).toBe('Deep Risk-Off');
   });
 
-  it('applies Systemic Crisis Override Gate on Dynamic 2C Matrix when Stress >= 66', () => {
+  it('applies rate-shock-aware Systemic Crisis Override Gate on Dynamic 2C Matrix', () => {
     expect(classifyValuationBucket(20)).toBe('Cheap');
     expect(classifyValuationBucket(50)).toBe('Fair');
     expect(classifyValuationBucket(80)).toBe('Rich');
@@ -179,32 +198,92 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(calmMatrix).toHaveLength(6);
     expect(calmMatrix.find((r) => r.id === 'mx-us')?.signal).toBe('Selective Risk-On');
     expect(calmMatrix.find((r) => r.id === 'mx-asia')?.signal).toBe('Constructive');
+    expect(calmMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Favor Belly / SG');
     expect(calmMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Core Ballast');
     expect(calmMatrix.every((r) => !r.crisisOverridden)).toBe(true);
 
-    // Trigger Systemic Crisis (Mar 2020 shock) -> Crisis Override Gate engages
+    // 1. Rate-Vol Systemic Crisis (Stress >= 66 AND MOVE >= 125, e.g., Mar 2020 MOVE 138) -> Short Dur. / Cash
     const mar20 = RISK_HISTORICAL_EPISODES.find((e) => e.id === 'mar-2020')!.values;
-    const crisisMatrix = computeDynamicRiskMatrix(
+    const rateVolCrisisMatrix = computeDynamicRiskMatrix(
       computeSystemicStress(mar20),
       computeRoroAppetite(mar20)
     );
-    expect(crisisMatrix.find((r) => r.id === 'mx-us')?.crisisOverridden).toBe(true);
-    expect(crisisMatrix.find((r) => r.id === 'mx-us')?.signal).toBe('Risk-Off / Preserve');
-    expect(crisisMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Flight-to-Quality');
-    expect(crisisMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Crisis Ballast');
+    expect(rateVolCrisisMatrix.find((r) => r.id === 'mx-us')?.crisisOverridden).toBe(true);
+    expect(rateVolCrisisMatrix.find((r) => r.id === 'mx-us')?.signal).toBe(
+      'Risk-Off / Preserve'
+    );
+    expect(rateVolCrisisMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe(
+      'Short Dur. / Cash'
+    );
+    expect(rateVolCrisisMatrix.find((r) => r.id === 'mx-gov')?.crisisOverridden).toBe(true);
+    expect(rateVolCrisisMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe(
+      'Crisis Ballast'
+    );
+
+    // 2. Deflationary / Credit Systemic Crisis (Stress >= 66 AND MOVE < 125) -> Flight-to-Quality
+    const deflationCrisisInputs = {
+      vix: 58,
+      'vix-term': 1.25,
+      move: 110,
+      'us-hy-oas': 850,
+      'asia-hy-oas': 900,
+      'usd-sgd-funding': 80,
+      'spx-200d': -18,
+    };
+    const deflationStress = computeSystemicStress(deflationCrisisInputs);
+    expect(deflationStress.band).toBe('Systemic Crisis');
+    const deflationMatrix = computeDynamicRiskMatrix(
+      deflationStress,
+      computeRoroAppetite(deflationCrisisInputs)
+    );
+    expect(deflationMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe(
+      'Flight-to-Quality'
+    );
+    expect(deflationMatrix.find((r) => r.id === 'mx-gov')?.crisisOverridden).toBe(true);
+
+    // 3. Policy Watch Rate Shock (Oct 2022: Stress < 66, MOVE 148 >= 125) -> Short Dur. / Cash without Crisis Gate
+    const oct22 = RISK_HISTORICAL_EPISODES.find((e) => e.id === 'oct-2022')!.values;
+    const oct22Matrix = computeDynamicRiskMatrix(
+      computeSystemicStress(oct22),
+      computeRoroAppetite(oct22)
+    );
+    expect(oct22Matrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Short Dur. / Cash');
+    expect(oct22Matrix.find((r) => r.id === 'mx-gov')?.crisisOverridden).toBe(false);
 
     // Static fallback helper remains compatible
     expect(computeRiskOnMatrix()).toHaveLength(6);
   });
 
+  it('computes Engine 2C valuation labels & percentiles dynamically from live ValuationContext', () => {
+    const stress = computeSystemicStress();
+    const roro = computeRoroAppetite();
+
+    const richValMatrix = computeDynamicRiskMatrix(stress, roro, {
+      usFwdPe: 23.5,
+      asiaFwdPe: 15.8,
+      sgStiPe: 13.8,
+      us10yRealTips: 0.25,
+    });
+
+    const usRow = richValMatrix.find((r) => r.id === 'mx-us')!;
+    const govRow = richValMatrix.find((r) => r.id === 'mx-gov')!;
+    expect(usRow.valuationLabel).toContain('23.5x');
+    expect(usRow.valuationBucket).toBe('Rich');
+    expect(govRow.valuationLabel).toContain('0.25%');
+    expect(govRow.valuationBucket).toBe('Rich');
+  });
+
   it('parses JSON and CSV Pillar 2 risk snapshots cleanly with range clamping', () => {
     const jsonRes = parseImportedRiskPayload(
-      JSON.stringify({ indicators: { vix: 31.5, move: 128, 'spx-200d': -7.5, unknown: 99 } })
+      JSON.stringify({
+        indicators: { vix: 31.5, move: 128, 'copper-3m': -9.5, unknown: 99 },
+      })
     );
     expect(jsonRes.error).toBeNull();
     expect(jsonRes.matchedCount).toBe(3);
     expect(jsonRes.unknownKeys).toEqual(['unknown']);
     expect(jsonRes.values.vix).toBe(31.5);
+    expect(jsonRes.values['copper-3m']).toBe(-9.5);
 
     const csvRes = parseImportedRiskPayload('id,value\nvix,250\naud-jpy-3m,-12.5');
     expect(csvRes.error).toBeNull();

@@ -1,5 +1,6 @@
 export type HouseViewFactorKey = 'fundamentals' | 'valuation' | 'momentum';
 export type HouseViewUnit = '%' | 'bps' | 'x' | 'idx';
+export type HouseViewScale = 'linear' | 'log';
 export type HouseViewTransform =
   | 'raw'
   | 'sgd-hedged-pickup'
@@ -19,6 +20,8 @@ export interface HouseViewIndicatorDef {
   unit: HouseViewUnit;
   decimals: number;
   signed?: boolean;
+  /** 'log' uses ln(x / mean10Y) / std10Y for right-skewed positive spreads (IG/HY OAS) */
+  scale?: HouseViewScale;
   /** Optional transformation before Z-scoring (e.g. local yield -> live P4 SGD-hedged pickup vs SG 10Y) */
   transform?: HouseViewTransform;
   /** Unit of the evaluated Z-score metric if different from input unit (e.g. bps pickup) */
@@ -27,9 +30,9 @@ export interface HouseViewIndicatorDef {
   evalSigned?: boolean;
   /** Observed Dec 5, 2026 baseline input value */
   currentValue: number;
-  /** 10-year structural cycle mean (in evaluated metric units) */
+  /** Structural cycle mean / median (in evaluated metric units) */
   mean10Y: number;
-  /** 10-year structural cycle standard deviation (in evaluated metric units) */
+  /** Structural cycle standard deviation (raw units for linear; log units for log) */
   std10Y: number;
   /** +1 = higher evaluated metric is bullish for the asset; -1 = higher is bearish/rich */
   polarity: 1 | -1;
@@ -44,9 +47,10 @@ export interface HouseViewIndicatorDef {
 }
 
 /**
- * 32 observable asset-level market indicators anchored to Dec 5, 2026 (SGD Multi-Asset CIO Lens).
- * Powers Pillar 3's bottom-up F (Carry/Earnings), V (Valuation vs. 10Y), and T (Trend & Momentum)
- * engines, replacing static legacy baseFactors while preserving exact Dec 5 baseline stance parity.
+ * 31 editable observable asset-level market indicators (+ 3 live-derived companions:
+ * US ERP, SG 10Y Real Yield, PC Illiquidity Premium) anchored to Dec 5, 2026.
+ * Powers Pillar 3's bottom-up F (Carry/Earnings), V (Valuation), and T (Trend & Momentum)
+ * engines with zero yield/carry double-counting.
  */
 export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
   // ── 1. US Equities (eq-us) ──
@@ -107,8 +111,8 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'x',
     decimals: 1,
     currentValue: 17.1,
-    mean10Y: 19.8,
-    std10Y: 3.2,
+    mean10Y: 18.0,
+    std10Y: 2.8,
     polarity: -1,
     weight: 0.7,
     min: 11,
@@ -159,12 +163,35 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     mean10Y: 9.0,
     std10Y: 6.5,
     polarity: 1,
-    weight: 1.0,
+    weight: 0.6,
     min: -15,
     max: 30,
     step: 0.5,
     source: 'MSCI / LSEG IBES',
     seriesCode: 'IBES_APXJ_NTM_EPS',
+    asOf: 'Dec 5, 2026',
+  },
+  {
+    id: 'asia-eps-rev',
+    assetId: 'eq-asia',
+    factor: 'fundamentals',
+    name: 'MSCI Asia ex-JP 3M EPS Revision Breadth',
+    shortName: 'APxJ Rev',
+    channel: 'EPS Rev.',
+    region: 'APAC',
+    unit: '%',
+    decimals: 1,
+    signed: true,
+    currentValue: 0.3,
+    mean10Y: 0.5,
+    std10Y: 9.0,
+    polarity: 1,
+    weight: 0.4,
+    min: -25,
+    max: 25,
+    step: 0.5,
+    source: 'MSCI / LSEG IBES',
+    seriesCode: 'IBES_APXJ_REV3M',
     asOf: 'Dec 5, 2026',
   },
   {
@@ -263,7 +290,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     id: 'cn-csi-200d',
     assetId: 'eq-china',
     factor: 'momentum',
-    name: 'CSI 300 / Offshore China vs. 200D SMA',
+    name: 'MSCI China (MCHI) vs. 200D SMA',
     shortName: 'China 200D',
     channel: '200D Trend',
     region: 'CN',
@@ -278,7 +305,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     min: -30,
     max: 30,
     step: 0.5,
-    source: 'CSI / iShares',
+    source: 'MSCI / iShares',
     seriesCode: 'YAHOO:MCHI_200D',
     asOf: 'Dec 5, 2026',
   },
@@ -333,26 +360,26 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     asOf: 'Dec 5, 2026',
   },
   {
-    id: 'sg-sti-50d',
+    id: 'sg-sti-200d',
     assetId: 'eq-sg',
     factor: 'momentum',
-    name: 'Singapore STI Near-Term Trend vs. 50D SMA',
-    shortName: 'STI vs 50D',
-    channel: '50D Trend',
+    name: 'Singapore STI Distance vs. 200D SMA',
+    shortName: 'STI vs 200D',
+    channel: '200D Trend',
     region: 'SG',
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -3.2,
-    mean10Y: 0.4,
-    std10Y: 5.5,
+    currentValue: 2.1,
+    mean10Y: 1.0,
+    std10Y: 6.0,
     polarity: 1,
     weight: 1.0,
-    min: -18,
-    max: 18,
-    step: 0.2,
+    min: -20,
+    max: 20,
+    step: 0.5,
     source: 'SGX / FTSE',
-    seriesCode: 'YAHOO:^STI_50D',
+    seriesCode: 'YAHOO:^STI_200D',
     asOf: 'Dec 5, 2026',
   },
 
@@ -456,29 +483,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     seriesCode: 'MAS:SGS_10Y',
     asOf: 'Dec 5, 2026',
   },
-  {
-    id: 'sg10y-real-yield',
-    assetId: 'fi-sg',
-    factor: 'valuation',
-    name: 'SG 10Y Real Yield (SGS 10Y − SG Core CPI)',
-    shortName: 'SG 10Y Real',
-    channel: 'Real Yield',
-    region: 'SG',
-    unit: '%',
-    decimals: 2,
-    signed: true,
-    currentValue: 0.33,
-    mean10Y: -0.05,
-    std10Y: 0.85,
-    polarity: 1,
-    weight: 1.0,
-    min: -2.5,
-    max: 3.0,
-    step: 0.05,
-    source: 'MAS / SingStat',
-    seriesCode: 'MAS:SGS10Y-CORECPI',
-    asOf: 'Dec 5, 2026',
-  },
+  // Note: fi-sg Valuation (100% wt) is live-derived SG 10Y Real Yield (sg10y-yield - P1 sg-core-cpi)
   {
     id: 'sg10y-3m-chg',
     assetId: 'fi-sg',
@@ -604,22 +609,22 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     seriesCode: 'FRED:BAMLC0A0CMEY',
     asOf: 'Dec 5, 2026',
   },
-  // Note: cr-ig Valuation uses Option A Split V: 70% All-In Yield (derived from ig-yield) + 30% Credit OAS (ig-oas)
   {
     id: 'ig-oas',
     assetId: 'cr-ig',
     factor: 'valuation',
-    name: 'US IG Credit OAS (Spread Richness Check)',
+    name: 'US IG Credit OAS (Pure Spread Valuation)',
     shortName: 'IG OAS',
     channel: 'Credit OAS',
     region: 'US',
     unit: 'bps',
     decimals: 0,
+    scale: 'log',
     currentValue: 99,
-    mean10Y: 125,
-    std10Y: 35,
+    mean10Y: 120,
+    std10Y: 0.32,
     polarity: 1,
-    weight: 0.3,
+    weight: 1.0,
     min: 60,
     max: 320,
     step: 2,
@@ -682,15 +687,16 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     id: 'hy-oas',
     assetId: 'cr-hy',
     factor: 'valuation',
-    name: 'US High Yield Credit OAS',
+    name: 'US High Yield Credit OAS (Pure Spread Valuation)',
     shortName: 'HY OAS',
     channel: 'Credit OAS',
     region: 'US',
     unit: 'bps',
     decimals: 0,
+    scale: 'log',
     currentValue: 368,
-    mean10Y: 435,
-    std10Y: 115,
+    mean10Y: 420,
+    std10Y: 0.35,
     polarity: 1,
     weight: 1.0,
     min: 220,
@@ -773,50 +779,29 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     seriesCode: 'LINCOLN_MM_ICR',
     asOf: 'Q3 2026',
   },
+  // Note: pc-sdl Valuation (100% wt) is live-derived Illiquidity Premium (pc-spread-sofr - hy-oas)
   {
-    id: 'pc-illiq-prem',
-    assetId: 'pc-sdl',
-    factor: 'valuation',
-    name: 'Illiquidity Spread Premium vs. Public HY OAS',
-    shortName: 'Illiq. Prem.',
-    channel: 'Illiq. Value',
-    region: 'US',
-    unit: 'bps',
-    decimals: 0,
-    signed: true,
-    currentValue: 132,
-    mean10Y: 90,
-    std10Y: 50,
-    polarity: 1,
-    weight: 1.0,
-    min: -50,
-    max: 350,
-    step: 5,
-    source: 'Cliffwater / ICE BofA',
-    seriesCode: 'CDLI_MINUS_HYOAS',
-    asOf: 'Dec 5, 2026',
-  },
-  {
-    id: 'pc-cdli-4q',
+    id: 'pc-loan-200d',
     assetId: 'pc-sdl',
     factor: 'momentum',
-    name: 'Cliffwater Direct Lending (CDLI) 4Q Income Yield',
-    shortName: 'CDLI 4Q Yld',
-    channel: 'Income Trend',
+    name: 'US Leveraged Loan / BDC Index vs. 200D SMA',
+    shortName: 'Loan/BDC 200D',
+    channel: '200D Trend',
     region: 'US',
     unit: '%',
-    decimals: 2,
-    currentValue: 9.45,
-    mean10Y: 7.2,
-    std10Y: 1.95,
+    decimals: 1,
+    signed: true,
+    currentValue: 1.8,
+    mean10Y: 0.5,
+    std10Y: 4.5,
     polarity: 1,
     weight: 1.0,
-    min: 4.5,
-    max: 13.5,
-    step: 0.05,
-    source: 'Cliffwater CDLI',
-    seriesCode: 'CLIFFWATER:CDLI_INC',
-    asOf: 'Q3 2026',
+    min: -20,
+    max: 15,
+    step: 0.2,
+    source: 'Morningstar LSTA / VanEck',
+    seriesCode: 'YAHOO:BKLN_BIZD_200D',
+    asOf: 'Dec 5, 2026',
   },
 ];
 
@@ -837,18 +822,32 @@ export const DERIVED_US_ERP_META = {
   seriesCode: '100/PE - DGS10',
 };
 
-/** Derived companion metadata for IG All-In Yield Valuation (70% of cr-ig Valuation — Option A Split V) */
-export const DERIVED_IG_ALLIN_VAL_META = {
-  id: 'ig-allin-val-derived',
-  assetId: 'cr-ig',
-  name: 'US IG All-In Yield vs. 10Y History (Option A Split V)',
-  channel: 'Yield Value',
-  mean10Y: 4.15,
-  std10Y: 1.25,
+/** Derived companion metadata for SG 10Y Real Yield (100% of fi-sg Valuation) */
+export const DERIVED_SG_REAL_YIELD_META = {
+  id: 'sg10y-real-yield-derived',
+  assetId: 'fi-sg',
+  name: 'SG 10Y Real Yield (SGS 10Y − P1 SG Core CPI)',
+  channel: 'Real Yield',
+  mean10Y: -0.05,
+  std10Y: 0.85,
   polarity: 1 as const,
-  weight: 0.7,
-  source: 'Synced from IG Yield',
-  seriesCode: 'FRED:BAMLC0A0CMEY',
+  weight: 1.0,
+  source: 'Derived (SG 10Y & P1 CPI)',
+  seriesCode: 'MAS:SGS10Y - P1:SG_CPI',
+};
+
+/** Derived companion metadata for Private Credit Illiquidity Premium (100% of pc-sdl Valuation) */
+export const DERIVED_PC_ILLIQ_PREM_META = {
+  id: 'pc-illiq-prem-derived',
+  assetId: 'pc-sdl',
+  name: 'Illiquidity Spread Premium vs. Public HY OAS',
+  channel: 'Illiq. Value',
+  mean10Y: 90,
+  std10Y: 50,
+  polarity: 1 as const,
+  weight: 1.0,
+  source: 'Derived (DL Spread − HY OAS)',
+  seriesCode: 'CDLI_SPREAD - HY_OAS',
 };
 
 /** Maps yield-bearing assets to their primary Pillar 3 local yield / spread indicator */

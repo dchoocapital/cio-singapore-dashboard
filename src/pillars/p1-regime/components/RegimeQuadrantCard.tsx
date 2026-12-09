@@ -18,6 +18,7 @@ interface QuadrantDatum {
   regime: string;
   narrative: string;
   isBaselineGhost?: boolean;
+  isHistoricalAnchor?: boolean;
 }
 
 function drawArrowhead(
@@ -55,23 +56,48 @@ function drawArrowhead(
 function getLabelOffset(id: string): { dx: number; dy: number; align: CanvasTextAlign } {
   switch (id) {
     case '3y':
-      return { dx: 0, dy: 15, align: 'center' };
+      return { dx: -8, dy: 0, align: 'right' };
     case '2y':
-      return { dx: 4, dy: 15, align: 'left' };
+      return { dx: 0, dy: 14, align: 'center' };
     case '1y':
-      return { dx: 8, dy: 12, align: 'left' };
+      return { dx: 9, dy: 11, align: 'left' };
     case '6m':
-      return { dx: 10, dy: 3, align: 'left' };
+      return { dx: 10, dy: 2, align: 'left' };
     case 'baseline':
-      return { dx: -8, dy: -11, align: 'right' };
+      return { dx: -9, dy: -11, align: 'right' };
+    case 'dec-2017':
+      return { dx: -9, dy: 0, align: 'right' };
+    case 'apr-2020':
+      return { dx: 9, dy: -16, align: 'left' };
+    case 'jun-2021':
+      return { dx: -9, dy: 2, align: 'right' };
+    case 'oct-2022':
+      return { dx: 10, dy: 12, align: 'left' };
     case 'today':
     default:
-      return { dx: 0, dy: -13, align: 'center' };
+      return { dx: -2, dy: -14, align: 'center' };
+  }
+}
+
+function getAnchorColor(id: string): string {
+  switch (id) {
+    case 'dec-2017':
+      return 'rgba(5, 150, 105, 0.72)';
+    case 'apr-2020':
+      return 'rgba(71, 85, 105, 0.72)';
+    case 'jun-2021':
+      return 'rgba(217, 119, 6, 0.72)';
+    case 'oct-2022':
+      return 'rgba(225, 29, 72, 0.72)';
+    default:
+      return 'rgba(100, 116, 139, 0.7)';
   }
 }
 
 function createQuadrantPlugin(
   visiblePoints: QuadrantPoint[],
+  historicalAnchors: QuadrantPoint[],
+  showAnchors: boolean,
   hasOverrides: boolean,
   baselinePoint: { x: number; y: number }
 ): Plugin<'scatter'> {
@@ -119,15 +145,15 @@ function createQuadrantPlugin(
       ctx.font = '600 9.5px Inter, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#be123c';
-      ctx.fillText('STAGFLATION', left + 8, top + 14);
+      ctx.fillText('STAGFLATION', left + 8, top + 13);
       ctx.fillStyle = '#475569';
-      ctx.fillText('SLOWDOWN', left + 8, bottom - 7);
+      ctx.fillText('SLOWDOWN', left + 8, bottom - 6);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#b45309';
-      ctx.fillText('REFLATION / LATE-CYCLE', right - 8, top + 14);
+      ctx.fillText('REFLATION / LATE-CYCLE', right - 8, top + 13);
       ctx.fillStyle = '#047857';
-      ctx.fillText('GOLDILOCKS', right - 8, bottom - 7);
+      ctx.fillText('GOLDILOCKS', right - 8, bottom - 6);
       ctx.restore();
     },
     afterDatasetsDraw(chart) {
@@ -195,38 +221,66 @@ function createQuadrantPlugin(
         py: number,
         text: string,
         id: string,
-        isToday: boolean,
-        isGhost = false
+        variant: 'today' | 'trail' | 'ghost' | 'anchor'
       ) => {
         const { dx, dy, align } = getLabelOffset(id);
         let lx = px + dx;
         let ly = py + dy;
         // Clamp within chart area margins so labels never clip
-        lx = Math.max(chartArea.left + 24, Math.min(chartArea.right - 24, lx));
-        ly = Math.max(chartArea.top + 24, Math.min(chartArea.bottom - 18, ly));
+        const leftGuard = align === 'left' ? 6 : align === 'center' ? 24 : 42;
+        const rightGuard = align === 'right' ? 6 : align === 'center' ? 24 : 42;
+        lx = Math.max(
+          chartArea.left + leftGuard,
+          Math.min(chartArea.right - rightGuard, lx)
+        );
+        ly = Math.max(chartArea.top + 22, Math.min(chartArea.bottom - 18, ly));
 
-        ctx.font = isToday
-          ? '700 10.5px Inter, sans-serif'
-          : '600 9.5px Inter, sans-serif';
+        ctx.font =
+          variant === 'today'
+            ? '700 10.5px Inter, sans-serif'
+            : variant === 'anchor'
+            ? '500 8.8px Inter, sans-serif'
+            : '600 9.5px Inter, sans-serif';
         ctx.textAlign = align;
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
         ctx.strokeText(text, lx, ly);
-        ctx.fillStyle = isToday ? '#b91c1c' : isGhost ? '#94a3b8' : '#334155';
+        ctx.fillStyle =
+          variant === 'today'
+            ? '#b91c1c'
+            : variant === 'ghost'
+            ? '#94a3b8'
+            : variant === 'anchor'
+            ? '#64748b'
+            : '#334155';
         ctx.fillText(text, lx, ly);
       };
+
+      if (showAnchors) {
+        for (const anchor of historicalAnchors) {
+          const px = x.getPixelForValue(anchor.x);
+          const py = y.getPixelForValue(anchor.y);
+          drawMilestoneLabel(px, py, anchor.shortLabel, anchor.id, 'anchor');
+        }
+      }
 
       for (const pt of visiblePoints) {
         const px = x.getPixelForValue(pt.x);
         const py = y.getPixelForValue(pt.y);
-        drawMilestoneLabel(px, py, pt.shortLabel, pt.id, pt.id === 'today');
+        drawMilestoneLabel(
+          px,
+          py,
+          pt.shortLabel,
+          pt.id,
+          pt.id === 'today' ? 'today' : 'trail'
+        );
       }
 
       if (hasOverrides) {
         const bx = x.getPixelForValue(baselinePoint.x);
         const by = y.getPixelForValue(baselinePoint.y);
-        drawMilestoneLabel(bx, by, 'Dec 5 Base', 'baseline', false, true);
+        drawMilestoneLabel(bx, by, 'Dec 5 Base', 'baseline', 'ghost');
       }
 
       ctx.restore();
@@ -236,6 +290,7 @@ function createQuadrantPlugin(
 
 export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
   const [horizon, setHorizon] = useState<RegimeHorizon>('3y');
+  const [showAnchors, setShowAnchors] = useState(true);
 
   const visiblePoints = useMemo(() => {
     if (horizon === '1y') {
@@ -246,7 +301,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     return regime.trajectory;
   }, [regime.trajectory, horizon]);
 
-  const toDatum = (pt: QuadrantPoint): QuadrantDatum => ({
+  const toDatum = (pt: QuadrantPoint, isHistoricalAnchor = false): QuadrantDatum => ({
     x: pt.x,
     y: pt.y,
     id: pt.id,
@@ -255,21 +310,40 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     dateLabel: pt.dateLabel,
     regime: pt.regime,
     narrative: pt.narrative,
+    isHistoricalAnchor,
   });
 
   const data = useMemo<ChartData<'scatter', QuadrantDatum[]>>(() => {
     const datasets: ChartData<'scatter', QuadrantDatum[]>['datasets'] = [];
 
+    if (showAnchors && regime.historicalAnchors.length > 0) {
+      datasets.push({
+        label: 'Historical Regime Anchors',
+        data: regime.historicalAnchors.map((pt) => toDatum(pt, true)),
+        showLine: false,
+        clip: false,
+        pointStyle: 'rectRot',
+        pointBackgroundColor: regime.historicalAnchors.map((pt) =>
+          getAnchorColor(pt.id)
+        ),
+        pointBorderColor: '#ffffff',
+        pointBorderWidth: 1.25,
+        pointRadius: 4.8,
+        pointHoverRadius: 7,
+      });
+    }
+
     if (horizon === '3y') {
       // Layer 1: Historical Macro Arc (3Y Ago -> 2Y Ago -> 1Y Ago)
       const histArc = visiblePoints
         .filter((pt) => pt.id === '3y' || pt.id === '2y' || pt.id === '1y')
-        .map(toDatum);
+        .map((pt) => toDatum(pt));
 
       datasets.push({
         label: '3Y Macro Arc',
         data: histArc,
         showLine: true,
+        clip: false,
         borderColor: 'rgba(100, 116, 139, 0.72)',
         borderWidth: 1.75,
         borderDash: [4, 4],
@@ -283,12 +357,13 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
       // Layer 2: Recent Trajectory (1Y Ago -> 6M Ago -> Today)
       const recentTrail = visiblePoints
         .filter((pt) => pt.id === '1y' || pt.id === '6m' || pt.id === 'today')
-        .map(toDatum);
+        .map((pt) => toDatum(pt));
 
       datasets.push({
         label: 'Recent Trail',
         data: recentTrail,
         showLine: true,
+        clip: false,
         borderColor: '#0f172a',
         borderWidth: 2.25,
         pointBackgroundColor: ['#64748b', '#334155', '#dc2626'],
@@ -300,8 +375,9 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     } else {
       datasets.push({
         label: '1Y Regime Trail',
-        data: visiblePoints.map(toDatum),
+        data: visiblePoints.map((pt) => toDatum(pt)),
         showLine: true,
+        clip: false,
         borderColor: '#0f172a',
         borderWidth: 2.25,
         pointBackgroundColor: ['#64748b', '#334155', '#dc2626'],
@@ -329,6 +405,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
           },
         ],
         showLine: false,
+        clip: false,
         pointBackgroundColor: '#ffffff',
         pointBorderColor: '#dc2626',
         pointBorderWidth: 2,
@@ -338,16 +415,31 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     }
 
     return { datasets };
-  }, [visiblePoints, horizon, regime.hasOverrides, regime.baselinePoint]);
+  }, [
+    visiblePoints,
+    regime.historicalAnchors,
+    showAnchors,
+    horizon,
+    regime.hasOverrides,
+    regime.baselinePoint,
+  ]);
 
   const plugin = useMemo(
     () =>
       createQuadrantPlugin(
         visiblePoints,
+        regime.historicalAnchors,
+        showAnchors,
         regime.hasOverrides,
         regime.baselinePoint
       ),
-    [visiblePoints, regime.hasOverrides, regime.baselinePoint]
+    [
+      visiblePoints,
+      regime.historicalAnchors,
+      showAnchors,
+      regime.hasOverrides,
+      regime.baselinePoint,
+    ]
   );
 
   const options = useMemo<ChartOptions<'scatter'>>(
@@ -355,6 +447,9 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
       responsive: true,
       maintainAspectRatio: false,
       animation: { duration: 220 },
+      layout: {
+        padding: { top: 8, right: 10, bottom: 4, left: 6 },
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -381,8 +476,8 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
       },
       scales: {
         x: {
-          min: 10,
-          max: 95,
+          min: 0,
+          max: 100,
           title: {
             display: true,
             text: 'Growth Momentum (Macro Growth Score) →',
@@ -391,15 +486,15 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
           },
           grid: { display: false },
           ticks: {
-            stepSize: 20,
+            stepSize: 25,
             font: { family: 'Inter, sans-serif', size: 9.5 },
             color: '#94a3b8',
             callback: (val) => (val === 50 ? '50' : ''),
           },
         },
         y: {
-          min: 10,
-          max: 95,
+          min: 0,
+          max: 100,
           title: {
             display: true,
             text: 'Inflation Pressure (100 − Policy Comfort) →',
@@ -408,7 +503,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
           },
           grid: { display: false },
           ticks: {
-            stepSize: 20,
+            stepSize: 25,
             font: { family: 'Inter, sans-serif', size: 9.5 },
             color: '#94a3b8',
             callback: (val) => (val === 50 ? '50' : ''),
@@ -428,7 +523,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
         <span className="font-semibold text-slate-700">
           Sub-Section 1A • 2×2 Regime Quadrant (3Y → 2Y → 1Y → 6M → Today)
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <div className="inline-flex rounded-md bg-slate-100 p-0.5 text-[10px]">
             <button
               type="button"
@@ -453,6 +548,21 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
               1Y Trail
             </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="btn-toggle-historical-anchors"
+            onClick={() => setShowAnchors((prev) => !prev)}
+            className={`px-2 py-0.5 rounded-md border text-[10px] transition ${
+              showAnchors
+                ? 'bg-slate-800 text-white border-slate-800 font-semibold'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 font-medium'
+            }`}
+            title="Toggle Dec '17, Apr '20, Jun '21 & Oct '22 multi-cycle validation anchors"
+          >
+            Historical Anchors
+          </button>
+
           <span className="tabular-nums font-medium text-slate-600">
             Today: ({today?.x ?? 0}, {today?.y ?? 0})
           </span>
@@ -464,7 +574,9 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
         className="relative h-64 bg-slate-50/50 rounded-lg border border-slate-100 p-2"
       >
         <Scatter
-          key={`${horizon}-${regime.hasOverrides ? 'ov' : 'base'}-${today?.x}-${today?.y}`}
+          key={`${horizon}-${showAnchors ? 'anc' : 'noanc'}-${
+            regime.hasOverrides ? 'ov' : 'base'
+          }-${today?.x}-${today?.y}`}
           data={data}
           options={options}
           plugins={[plugin]}

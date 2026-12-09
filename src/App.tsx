@@ -16,6 +16,7 @@ export function App() {
   const riskIndicatorOverrides = useCioStore((s) => s.riskIndicatorOverrides);
   const houseViewIndicatorOverrides = useCioStore((s) => s.houseViewIndicatorOverrides);
   const fx = useCioStore((s) => s.fx);
+  const oisCurveOverrides = useCioStore((s) => s.oisCurveOverrides);
   const activeTenor = useCioStore((s) => s.activeTenor);
   const scenarios = useCioStore((s) => s.scenarios);
   const assetOverrides = useCioStore((s) => s.assetOverrides);
@@ -27,6 +28,7 @@ export function App() {
         riskIndicatorOverrides,
         houseViewIndicatorOverrides,
         fx,
+        oisCurveOverrides,
         activeTenor,
         scenarios,
         assetOverrides,
@@ -36,6 +38,7 @@ export function App() {
       riskIndicatorOverrides,
       houseViewIndicatorOverrides,
       fx,
+      oisCurveOverrides,
       activeTenor,
       scenarios,
       assetOverrides,

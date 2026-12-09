@@ -278,7 +278,7 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
                 onChange={(nextVal) => setRiskIndicator(ind.def.id, nextVal)}
                 historyContext={
                   <>
-                    10Y Avg:{' '}
+                    20Y Avg:{' '}
                     <strong className="text-slate-700">{ind.formattedMean10Y}</strong> (σ{' '}
                     {ind.def.std10Y}
                     {ind.def.scale === 'log' ? ' ln' : ''})

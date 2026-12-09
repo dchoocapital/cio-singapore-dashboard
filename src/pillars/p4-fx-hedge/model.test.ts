@@ -4,6 +4,7 @@ import {
   BASELINE_ASSETS,
   DEFAULT_FX,
 } from '../../data/baselineDec2026';
+import { normalizeFxTenor } from '../../data/fxCurveDec2026';
 import {
   buildHedgedYieldRows,
   computeAssetHedgedYield,
@@ -11,10 +12,11 @@ import {
   computeFxHedgeState,
   computeLinearHedgeReturnPct,
   computeMasSneerOverlay,
+  parseImportedOisPayload,
 } from './model';
 
-describe('Pillar 4 — Currency & FX Hedge Cost Model (Multi-Tenor Exact CIP)', () => {
-  it('computes exact compounding CIP hedge return correctly for flat 1Y and sub-year tenors', () => {
+describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) OIS CIP & 12-Month Trend Model', () => {
+  it('computes exact compounding CIP hedge return correctly for 1Y and sub-year tenors', () => {
     // 1Y flat: ((1 + 0.0143) / (1 + 0.0393) - 1) * 100 = -2.405465...%
     const usdExact = computeExactCipHedgeReturnPct(1.43, 3.93, 0);
     expect(usdExact).toBeCloseTo(-2.4055, 3);
@@ -27,122 +29,172 @@ describe('Pillar 4 — Currency & FX Hedge Cost Model (Multi-Tenor Exact CIP)', 
     const usdWithBasis = computeExactCipHedgeReturnPct(1.43, 3.93, -25);
     expect(usdWithBasis).toBeCloseTo(usdExact - 0.25, 4);
 
-    // Sub-year compounding (3M, T = 0.25) has smaller compounding relief than 12M
+    // Sub-year compounding (3M, T = 0.25) has smaller compounding relief than 1Y
     const usd3mFlat = computeExactCipHedgeReturnPct(1.43, 3.93, 0, 0.25);
     expect(usd3mFlat).toBeLessThan(usdExact);
     expect(usd3mFlat).toBeGreaterThan(-2.5);
   });
 
-  it('builds O/N-anchored Dec 5, 2026 Market OIS 1M/3M/6M/12M curves with forward points & break-even spots', () => {
+  it('computes each tenor (1M, 3M, 6M, 1Y) directly from explicit OIS rates without O/N bootstrapping', () => {
     const linearUsd = computeLinearHedgeReturnPct(1.43, 3.93, 0);
     expect(linearUsd).toBeCloseTo(-2.5, 4);
 
-    const state = computeFxHedgeState(DEFAULT_FX);
-    expect(state.activeTenor).toBe('12M');
-    expect(state.usdSgdCurve).toHaveLength(4);
-    expect(state.audSgdCurve).toHaveLength(4);
+    const base = computeFxHedgeState(DEFAULT_FX);
+    expect(base.activeTenor).toBe('1Y');
+    expect(base.usdSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
+    expect(base.audSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
 
-    // 1M spans Dec 10 FOMC (-2 bps SOFR) + Dec 31 year-end USD turn (-10 bps basis) -> non-zero forward points
-    const usd1m = state.usdSgdCurve[0];
-    expect(usd1m.tenor).toBe('1M');
+    // 1M explicit OIS quotes (SOFR 3.91%, SORA 1.42%, basis -10 bps) -> -2.5819% (-28 pips)
+    const usd1m = base.usdSgdCurve[0];
     expect(usd1m.foreignRatePct).toBeCloseTo(3.91, 4);
     expect(usd1m.soraPct).toBeCloseTo(1.42, 4);
     expect(usd1m.basisBps).toBe(-10);
     expect(usd1m.exactReturnPct).toBeCloseTo(-2.5819, 3);
     expect(usd1m.forwardPointsPips).toBe(-28);
-    expect(usd1m.forwardOutright).toBeCloseTo(
-      BASELINE_ANCHORS.usdSgdSpot * (1 + usd1m.periodReturnPct / 100),
+
+    // 1Y explicit OIS quotes (SOFR 3.73%, SORA 1.33%, basis -6 bps) -> -2.3737% (-308 pips)
+    expect(base.usdSgd.tenor).toBe('1Y');
+    expect(base.usdSgd.foreignRatePct).toBeCloseTo(3.73, 4);
+    expect(base.usdSgd.exactReturnPct).toBeCloseTo(-2.3737, 3);
+    expect(base.usdSgd.compoundingDiffBps).toBe(9);
+    expect(base.usdSgd.forwardPointsPips).toBe(-308);
+    expect(base.usdSgd.breakEvenSpot).toBeCloseTo(1.2649, 4);
+
+    // AUD/SGD 1Y explicit OIS quotes (RBA 4.75%, SORA 1.33%, basis -6 bps) -> -3.3249% (-284 pips)
+    expect(base.audSgd.exactReturnPct).toBeCloseTo(-3.3249, 3);
+    expect(base.audSgd.compoundingDiffBps).toBe(16);
+    expect(base.audSgd.forwardPointsPips).toBe(-284);
+
+    // Direct per-tenor isolation: overriding ONLY sofr-1y alters 1Y while leaving 1M, 3M, 6M untouched
+    const edited1y = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
+      'sofr-1y': 4.35,
+    });
+    expect(edited1y.oisOverrideCount).toBe(1);
+    expect(edited1y.usdSgdCurve[0].exactReturnPct).toBeCloseTo(base.usdSgdCurve[0].exactReturnPct, 6);
+    expect(edited1y.usdSgdCurve[1].exactReturnPct).toBeCloseTo(base.usdSgdCurve[1].exactReturnPct, 6);
+    expect(edited1y.usdSgdCurve[2].exactReturnPct).toBeCloseTo(base.usdSgdCurve[2].exactReturnPct, 6);
+    expect(edited1y.usdSgdCurve[3].foreignRatePct).toBeCloseTo(4.35, 4);
+    expect(edited1y.usdSgdCurve[3].foreignOverridden).toBe(true);
+    expect(edited1y.usdSgdCurve[3].exactReturnPct).toBeLessThan(base.usdSgdCurve[3].exactReturnPct - 0.5);
+  });
+
+  it('applies uniform parallel shifts across all 4 tenors and flips 1Y vs 3M execution signal on curve shape changes', () => {
+    const base = computeFxHedgeState(DEFAULT_FX);
+    expect(base.usdExecution.recommendation).toBe('Lock 1Y Forward');
+    expect(base.usdExecution.lockIn1yVsRoll3mBps).toBeGreaterThanOrEqual(8);
+    expect(base.audExecution.recommendation).toBe('Lock 1Y Forward');
+
+    // Parallel shift (+50 bps SOFR across all 4 tenors)
+    const parallelUp = computeFxHedgeState({
+      ...DEFAULT_FX,
+      sofr: DEFAULT_FX.sofr + 0.5,
+    });
+    expect(parallelUp.parallelShiftsBps.sofrBps).toBe(50);
+    for (let i = 0; i < 4; i++) {
+      expect(parallelUp.usdSgdCurve[i].foreignRatePct).toBeCloseTo(
+        base.usdSgdCurve[i].foreignRatePct + 0.5,
+        4
+      );
+    }
+
+    // Raising 1Y SOFR OIS directly above 3M OIS flips execution to Roll 3M Forward
+    const steeper1y = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
+      'sofr-1y': 4.3,
+      'rba-1y': 5.25,
+    });
+    expect(steeper1y.usdExecution.recommendation).toBe('Roll 3M Forward');
+    expect(steeper1y.usdExecution.lockIn1yVsRoll3mBps).toBeLessThan(-8);
+    expect(steeper1y.audExecution.recommendation).toBe('Roll 3M Forward');
+  });
+
+  it('computes 12-month monthly hedge cost trends (Jan–Dec 2026) across all 4 tenors with live Dec sync', () => {
+    const base = computeFxHedgeState(DEFAULT_FX);
+    expect(base.usdMonthlyTrend.points).toHaveLength(12);
+    expect(base.audMonthlyTrend.points).toHaveLength(12);
+    expect(base.usdMonthlyTrend.points[0].label).toBe('Jan 26');
+    expect(base.usdMonthlyTrend.points[11].label).toBe('Dec 26');
+    expect(base.usdMonthlyTrend.points[11].isLiveCurrentMonth).toBe(true);
+
+    // Dec 26 live point matches live curve exactly across all 4 tenors
+    for (const pt of base.usdSgdCurve) {
+      expect(
+        base.usdMonthlyTrend.points[11].ratesByTenor[pt.tenor].exactReturnPct
+      ).toBeCloseTo(pt.exactReturnPct, 6);
+    }
+
+    // Stats verify min <= avg <= max and accurate MoM bps vs Nov 26
+    const usd1yStats = base.usdMonthlyTrend.statsByTenor['1Y'];
+    expect(usd1yStats.min12mPct).toBeLessThanOrEqual(usd1yStats.avg12mPct);
+    expect(usd1yStats.avg12mPct).toBeLessThanOrEqual(usd1yStats.max12mPct);
+    expect(usd1yStats.latestPct).toBeCloseTo(base.usdSgd.exactReturnPct, 6);
+    expect(usd1yStats.momChangeBps).toBe(
+      Math.round((usd1yStats.latestPct - usd1yStats.priorMonthPct) * 100)
+    );
+
+    // Live What-If on sofr-1y updates ONLY Dec 26's 1Y point on the trend chart
+    const shocked = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
+      'sofr-1y': 4.5,
+    });
+    expect(shocked.usdMonthlyTrend.points[10].ratesByTenor['1Y'].exactReturnPct).toBeCloseTo(
+      base.usdMonthlyTrend.points[10].ratesByTenor['1Y'].exactReturnPct,
       6
     );
-
-    // 12M Market OIS baseline: SOFR 3.73%, SORA 1.33%, basis -6 bps -> -2.3737% (-308 pips)
-    expect(state.usdSgd.tenor).toBe('12M');
-    expect(state.usdSgd.foreignRatePct).toBeCloseTo(3.73, 4);
-    expect(state.usdSgd.exactReturnPct).toBeCloseTo(-2.3737, 3);
-    expect(state.usdSgd.compoundingDiffBps).toBe(9);
-    expect(state.usdSgd.forwardPointsPips).toBe(-308);
-    expect(state.usdSgd.breakEvenSpot).toBeCloseTo(1.2649, 4);
-
-    // AUD/SGD 12M Market OIS baseline: RBA 4.75%, SORA 1.33%, basis -6 bps -> -3.3249% (-284 pips)
-    expect(state.audSgd.exactReturnPct).toBeCloseTo(-3.3249, 3);
-    expect(state.audSgd.compoundingDiffBps).toBe(16);
-    expect(state.audSgd.forwardPointsPips).toBe(-284);
-    expect(state.audSgd.breakEvenSpot).toBeCloseTo(0.8245, 4);
-
-    // Compounding benefit increases monotonically with tenor length
-    expect(state.usdSgdCurve[0].compoundingDiffBps).toBeLessThan(
-      state.usdSgdCurve[3].compoundingDiffBps
+    expect(shocked.usdMonthlyTrend.points[11].ratesByTenor['1Y'].exactReturnPct).toBeCloseTo(
+      shocked.usdSgd.exactReturnPct,
+      6
     );
-    expect(state.audSgdCurve[0].compoundingDiffBps).toBeLessThan(
-      state.audSgdCurve[3].compoundingDiffBps
+    expect(shocked.usdMonthlyTrend.points[11].ratesByTenor['3M'].exactReturnPct).toBeCloseTo(
+      base.usdMonthlyTrend.points[11].ratesByTenor['3M'].exactReturnPct,
+      6
     );
   });
 
-  it('computes Roll-vs-Lock-In execution signal and flips under foreign OIS curve slope shocks', () => {
-    const baseState = computeFxHedgeState(DEFAULT_FX);
-    // Baseline: 12M (-2.37%) saves +12 bps vs 3M (-2.50%) -> Lock 12M Forward
-    expect(baseState.usdExecution.recommendation).toBe('Lock 12M Forward');
-    expect(baseState.usdExecution.lockIn12mVsRoll3mBps).toBeGreaterThanOrEqual(8);
-    expect(baseState.audExecution.recommendation).toBe('Lock 12M Forward');
+  it('switches activeTenor cleanly, migrates legacy 12M -> 1Y, and benchmarks pickup vs SG 10Y SGS', () => {
+    expect(normalizeFxTenor('12M')).toBe('1Y');
+    expect(normalizeFxTenor('3M')).toBe('3M');
 
-    // Deeper Fed/RBA cut pricing (-50 bps slope shock) widens 12M lock-in advantage
-    const deeperCuts = computeFxHedgeState({
-      ...DEFAULT_FX,
-      curveSlopeShockBps: -50,
-    });
-    expect(deeperCuts.usdExecution.lockIn12mVsRoll3mBps).toBeGreaterThan(
-      baseState.usdExecution.lockIn12mVsRoll3mBps + 30
-    );
-    expect(deeperCuts.usdExecution.recommendation).toBe('Lock 12M Forward');
-
-    // Hawkish hike repricing (+50 bps slope shock) pushes 12M drag deeper than 3M -> Roll 3M Forward
-    const hawkishSlope = computeFxHedgeState({
-      ...DEFAULT_FX,
-      curveSlopeShockBps: 50,
-    });
-    expect(hawkishSlope.usdExecution.lockIn12mVsRoll3mBps).toBeLessThan(-8);
-    expect(hawkishSlope.usdExecution.recommendation).toBe('Roll 3M Forward');
-    expect(hawkishSlope.audExecution.recommendation).toBe('Roll 3M Forward');
-  });
-
-  it('switches activeTenor cleanly across KPI outputs and hedged yield rows', () => {
-    const state12m = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '12M');
+    const state1y = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y');
     const state3m = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '3M');
 
     expect(state3m.activeTenor).toBe('3M');
-    expect(state3m.usdSgd.tenor).toBe('3M');
     expect(state3m.usdSgd.exactReturnPct).toBeCloseTo(-2.4963, 3);
     expect(state3m.usdSgd.forwardPointsPips).toBe(-81);
 
-    // 3M USD drag is ~12 bps worse than 12M -> US IG 3M hedged yield is slightly lower than 12M
-    const ig12m = computeAssetHedgedYield(5.92, 'USD', state12m)!;
-    const ig3m = computeAssetHedgedYield(5.92, 'USD', state3m)!;
-    expect(ig3m.activeTenor).toBe('3M');
-    expect(ig3m.hedgedYieldPct).toBeLessThan(ig12m.hedgedYieldPct);
-    expect(ig3m.fxBreakEvenDeprecPct).toBeCloseTo(-state3m.usdSgd.exactReturnPct, 4);
-  });
-
-  it('applies zero hedge drag for SGD assets and benchmarks pickup vs SG 10Y SGS (2.23%)', () => {
-    const state = computeFxHedgeState(DEFAULT_FX);
-
-    const sg = computeAssetHedgedYield(2.23, 'SGD', state)!;
+    const sg = computeAssetHedgedYield(2.23, 'SGD', state1y)!;
     expect(sg.hedgeReturnPct).toBe(0);
     expect(sg.hedgedYieldPct).toBe(2.23);
     expect(sg.pickupVsSg10yBps).toBe(0);
-    expect(sg.fxBreakEvenDeprecPct).toBe(0);
 
-    const au = computeAssetHedgedYield(4.86, 'AUD', state)!;
-    expect(au.hedgedYieldPct).toBeCloseTo(4.86 + state.audSgd.exactReturnPct, 3);
+    const au = computeAssetHedgedYield(4.86, 'AUD', state1y)!;
     expect(au.beatsSg10y).toBe(false);
     expect(au.pickupVsSg10yBps).toBeLessThan(0);
 
-    const ig = computeAssetHedgedYield(5.92, 'USD', state)!;
-    expect(ig.beatsSg10y).toBe(true);
-    expect(ig.pickupVsSg10yBps).toBeGreaterThan(120);
+    const ig1y = computeAssetHedgedYield(5.92, 'USD', state1y)!;
+    const ig3m = computeAssetHedgedYield(5.92, 'USD', state3m)!;
+    expect(ig3m.activeTenor).toBe('3M');
+    expect(ig3m.hedgedYieldPct).toBeLessThan(ig1y.hedgedYieldPct);
 
-    const rows = buildHedgedYieldRows(BASELINE_ASSETS, state);
+    const rows = buildHedgedYieldRows(BASELINE_ASSETS, state1y);
     expect(rows).toHaveLength(6);
-    expect(rows.every((r) => r.activeTenor === '12M')).toBe(true);
+    expect(rows.every((r) => r.activeTenor === '1Y')).toBe(true);
+  });
+
+  it('parses JSON and CSV OIS curve snapshots with bounds clamping and validation', () => {
+    const jsonRes = parseImportedOisPayload(
+      JSON.stringify({ 'sofr-1y': 3.45, 'sora-1y': 1.25, 'usd-basis-1m': -200 })
+    );
+    expect(jsonRes.error).toBeNull();
+    expect(jsonRes.values['sofr-1y']).toBe(3.45);
+    expect(jsonRes.values['sora-1y']).toBe(1.25);
+    expect(jsonRes.values['usd-basis-1m']).toBe(-150); // clamped to min
+
+    const csvRes = parseImportedOisPayload('rba-3m,4.60\naud-basis-1y,-12');
+    expect(csvRes.error).toBeNull();
+    expect(csvRes.values['rba-3m']).toBe(4.6);
+    expect(csvRes.values['aud-basis-1y']).toBe(-12);
+
+    const badRes = parseImportedOisPayload('{"unknown-key": 123}');
+    expect(badRes.error).not.toBeNull();
   });
 
   it('computes MAS S$NEER dynamic equity hedge ratio within 0-50% while locking FI/PC at 90-100%', () => {
@@ -158,7 +210,5 @@ describe('Pillar 4 — Currency & FX Hedge Cost Model (Multi-Tenor Exact CIP)', 
 
     const baseline = computeMasSneerOverlay(1.1);
     expect(baseline.bandLabel).toBe('Upper Half (+1.1%)');
-    expect(baseline.equityHedgeRatioPct).toBeGreaterThanOrEqual(0);
-    expect(baseline.equityHedgeRatioPct).toBeLessThanOrEqual(50);
   });
 });

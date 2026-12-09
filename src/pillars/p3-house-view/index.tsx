@@ -7,7 +7,17 @@ import {
 import type { FxModelOutput } from '../p4-fx-hedge/model';
 import { FactorScorecardDrawer } from './components/FactorScorecardDrawer';
 import { HouseViewTable } from './components/HouseViewTable';
-import type { HouseViewComputedRow } from './model';
+import {
+  computeActiveTiltSummary,
+  type ActiveTiltSummary,
+  type HouseViewComputedRow,
+} from './model';
+
+const TILT_TONE_CLASSES: Record<ActiveTiltSummary['tone'], string> = {
+  emerald: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  amber: 'bg-amber-50 text-amber-900 border-amber-200',
+  blue: 'bg-blue-50 text-blue-800 border-blue-200',
+};
 
 interface Pillar3HouseViewProps {
   rows: HouseViewComputedRow[];
@@ -41,6 +51,7 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
     (sum, r) => sum + r.indicatorOverrideCount,
     0
   );
+  const activeTilt = computeActiveTiltSummary(rows);
 
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -54,6 +65,14 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
               <h2 className="text-sm font-semibold text-slate-900">
                 CIO House View Matrix (5-Dot Conviction Grid)
               </h2>
+              <span
+                data-testid="p3-active-tilt-pill"
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border tabular-nums ${TILT_TONE_CLASSES[activeTilt.tone]}`}
+              >
+                OW: {activeTilt.owCount} (+{activeTilt.owDots}) • UW: {activeTilt.uwCount} (
+                {activeTilt.uwDots > 0 ? `-${activeTilt.uwDots}` : '0'}) •{' '}
+                {activeTilt.statusLabel}
+              </span>
               {totalIndicatorOverrides > 0 && (
                 <span
                   data-testid="p3-whatif-badge"
@@ -74,7 +93,7 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Computed bottom-up from 32 observable asset indicators + live Pillar 1, 2 &amp; 4 engines. Click any asset to inspect What-If inputs or click 5-dot bars to log a CIO Override.
+              Computed bottom-up from 31 observable asset indicators (+3 live-derived) + neutral-centered Pillar 1, 2 &amp; 4 engines. Click any asset to inspect What-If inputs or click 5-dot bars to log a CIO Override.
             </p>
           </div>
 

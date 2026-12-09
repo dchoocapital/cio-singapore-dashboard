@@ -13,15 +13,15 @@
  *   - vix             : FRED VIXCLS
  *   - vix-term        : FRED VIXCLS / VXVCLS (VIX / VIX3M term ratio)
  *   - us-hy-oas       : FRED BAMLH0A0HYM2 (% converted to bps)
- *   - asia-hy-oas     : FRED BAMLEMHBHYCRPIOAS (% converted to bps)
- *   - usd-sgd-funding : max(0, FRED SOFR - FRED DGS3MO) in bps
+ *   - asia-hy-oas     : FRED BAMLEMHBHYCRPIOAS (% converted to bps, EM / Asia HY Corporate OAS)
+ *   - usd-sgd-funding : max(0, FRED DCPF3M - FRED DGS3MO) in bps (tenor-matched 3M Financial CP - 3M T-Bill)
  *   - spx-200d        : FRED SP500 % distance vs 200-trading-day SMA
  *   - hy-oas-3m       : FRED BAMLH0A0HYM2 3M change in bps
  *   - aud-jpy-3m      : 3M % return of FRED (DEXUSAL * DEXJPUS)
- *   - dxy-3m          : 3M % change of FRED DTWEXBGS
+ *   - dxy-3m          : 3M % change of FRED DTWEXBGS (Fed Broad Trade-Weighted USD)
  *
  * Market / ETF Series (manual / Yahoo / Bloomberg CSV merge):
- *   - move, cyclical-def, apxj-200d, sti-200d, copper-gold-3m, gold-200d
+ *   - move, cyclical-def (SPHB/SPLV 3M), apxj-200d, sti-200d, copper-3m (HG=F 3M), gold-200d
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -86,7 +86,7 @@ async function run(): Promise<void> {
       asOf: '2026-12-05',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 5, 2026 Pillar 2 Stress + RORO baseline template)',
+        mode: 'dry-run (Dec 5, 2026 Pillar 2 Stress + ex-Gold RORO baseline template)',
       },
       indicators: {
         vix: 19.74,
@@ -96,18 +96,18 @@ async function run(): Promise<void> {
         'asia-hy-oas': 445,
         'usd-sgd-funding': 14,
         'spx-200d': 4.2,
-        'cyclical-def': 1.8,
+        'cyclical-def': 2.2,
         'apxj-200d': 6.5,
         'sti-200d': 2.1,
         'hy-oas-3m': 18,
-        'copper-gold-3m': 1.5,
+        'copper-3m': 3.8,
         'aud-jpy-3m': 2.4,
         'dxy-3m': 1.6,
         'gold-200d': 14.5,
       },
       notes: [
         'Paste this JSON directly into Pillar 2 -> Sub-Section 2A -> Import.',
-        'Provide FRED_API_KEY and omit --dry-run to fetch live FRED stress & cross-asset RORO series.',
+        'Provide FRED_API_KEY and omit --dry-run to fetch live FRED stress (DCPF3M - DGS3MO) & cross-asset RORO series.',
       ],
     };
     const serialized = JSON.stringify(template, null, 2);
@@ -129,13 +129,13 @@ async function run(): Promise<void> {
     notes.push('FRED_API_KEY not set — skipped live FRED risk series.');
   } else {
     try {
-      const [vix, vxv, hyOas, emHy, sofr, tbill3m, sp500, dxy, audUsd, usdJpy] =
+      const [vix, vxv, hyOas, emHy, cp3m, tbill3m, sp500, dxy, audUsd, usdJpy] =
         await Promise.all([
           fetchFredSeries('VIXCLS', fredKey, 5),
           fetchFredSeries('VXVCLS', fredKey, 5),
           fetchFredSeries('BAMLH0A0HYM2', fredKey, 70),
           fetchFredSeries('BAMLEMHBHYCRPIOAS', fredKey, 5),
-          fetchFredSeries('SOFR', fredKey, 5),
+          fetchFredSeries('DCPF3M', fredKey, 5),
           fetchFredSeries('DGS3MO', fredKey, 5),
           fetchFredSeries('SP500', fredKey, 210),
           fetchFredSeries('DTWEXBGS', fredKey, 70),
@@ -166,12 +166,12 @@ async function run(): Promise<void> {
         indicators['asia-hy-oas'] = Math.round(emHy[0].value * 100);
         sources['asia-hy-oas'] = `FRED:BAMLEMHBHYCRPIOAS (${emHy[0].date})`;
       }
-      if (sofr[0] && tbill3m[0]) {
+      if (cp3m[0] && tbill3m[0]) {
         indicators['usd-sgd-funding'] = Math.max(
           0,
-          Math.round((sofr[0].value - tbill3m[0].value) * 100)
+          Math.round((cp3m[0].value - tbill3m[0].value) * 100)
         );
-        sources['usd-sgd-funding'] = `FRED:SOFR-DGS3MO (${sofr[0].date})`;
+        sources['usd-sgd-funding'] = `FRED:DCPF3M-DGS3MO (${cp3m[0].date})`;
       }
       if (sp500.length >= 150) {
         const window = sp500.slice(0, 200);
@@ -205,7 +205,7 @@ async function run(): Promise<void> {
   }
 
   notes.push(
-    'Market/ETF series (move, cyclical-def, apxj-200d, sti-200d, copper-gold-3m, gold-200d) retain baseline values unless merged manually.'
+    'Market/ETF series (move, cyclical-def [SPHB/SPLV 3M], apxj-200d, sti-200d, copper-3m [HG=F 3M], gold-200d) retain baseline values unless merged manually.'
   );
 
   const output: RiskSnapshotOutput = {

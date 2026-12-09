@@ -5,9 +5,12 @@ import {
 import {
   DEFAULT_REGIME_INDICATOR_VALUES,
   formatIndicatorValue,
+  REGIME_HISTORICAL_ANCHORS,
   REGIME_HISTORICAL_SNAPSHOTS,
   REGIME_INDICATORS,
+  type HistoricalRegimeAnchor,
   type HistoricalRegimeSnapshot,
+  type IndicatorScale,
   type MacroIndicatorDef,
   type RegimeSubScoreId,
 } from '../../data/regimeIndicatorsDec2026';
@@ -83,6 +86,7 @@ export interface RegimeModelOutput {
   liquidityRealRatesScore: number;
   inflationPressureY: number;
   trajectory: QuadrantPoint[];
+  historicalAnchors: QuadrantPoint[];
   baselinePoint: { x: number; y: number };
   activeRegime: RegimeLabel;
   regimeTone: 'emerald' | 'amber' | 'rose' | 'slate';
@@ -134,18 +138,23 @@ export function computeDiffusionScore(items: WeightedZInput[]): number {
 }
 
 /**
- * Polarity-adjusted standardization against 10-year structural cycle mean & std.
+ * Polarity-adjusted standardization against structural cycle / central-bank mandate anchors.
+ * Supports linear (default) and log-normal scaling for right-skewed credit spreads.
  */
 export function computeIndicatorZScore(
   value: number,
   mean10Y: number,
   std10Y: number,
-  polarity: 1 | -1
+  polarity: 1 | -1,
+  scale: IndicatorScale = 'linear'
 ): { rawZ: number; clampedZ: number } {
   if (!Number.isFinite(value) || !Number.isFinite(std10Y) || std10Y <= 0) {
     return { rawZ: 0, clampedZ: 0 };
   }
-  const rawZ = polarity * ((value - mean10Y) / std10Y);
+  const rawZ =
+    scale === 'log'
+      ? polarity * (Math.log(Math.max(1e-4, value) / Math.max(1e-4, mean10Y)) / std10Y)
+      : polarity * ((value - mean10Y) / std10Y);
   return {
     rawZ: Number(rawZ.toFixed(4)),
     clampedZ: Number(clampZ(rawZ).toFixed(4)),
@@ -248,7 +257,8 @@ function evaluateSubScoreBasket(
       value,
       def.mean10Y,
       def.std10Y,
-      def.polarity
+      def.polarity,
+      def.scale
     );
     const weightedContribution = Number((def.weight * clampedZ).toFixed(4));
     compositeZ += weightedContribution;
@@ -346,7 +356,7 @@ function deriveBottomUpSignal(
     return {
       label: 'Earnings-Supported / Tight Global Real Rates',
       detail:
-        'Strong corporate earnings offset tight US real TIPS & DXY; favor quality carry & earnings breadth over multiple expansion.',
+        'Strong corporate earnings & margins offset tight US real TIPS & Broad USD; favor quality carry & earnings breadth over multiple expansion.',
       tone: 'amber',
     };
   }
@@ -373,7 +383,8 @@ function deriveBottomUpSignal(
 export function computeRegimeFromIndicators(
   indicatorOverrides: Record<string, number> = {},
   indicatorDefs: MacroIndicatorDef[] = REGIME_INDICATORS,
-  historicalSnapshots: HistoricalRegimeSnapshot[] = REGIME_HISTORICAL_SNAPSHOTS
+  historicalSnapshots: HistoricalRegimeSnapshot[] = REGIME_HISTORICAL_SNAPSHOTS,
+  historicalAnchorDefs: HistoricalRegimeAnchor[] = REGIME_HISTORICAL_ANCHORS
 ): RegimeModelOutput {
   const baselineMap: Record<string, number> = Object.fromEntries(
     indicatorDefs.map((d) => [d.id, d.currentValue])
@@ -477,6 +488,35 @@ export function computeRegimeFromIndicators(
     };
   });
 
+  // Compute multi-cycle historical validation anchors (Dec '17, Apr '20, Jun '21, Oct '22)
+  const historicalAnchors: QuadrantPoint[] = historicalAnchorDefs.map((anchor) => {
+    const anchorGrowth = evaluateSubScoreBasket(
+      'growth',
+      anchor.values,
+      baselineMap,
+      indicatorDefs
+    );
+    const anchorInfl = evaluateSubScoreBasket(
+      'inflationPolicy',
+      anchor.values,
+      baselineMap,
+      indicatorDefs
+    );
+    const x = anchorGrowth.score;
+    const y = Math.max(0, Math.min(100, 100 - anchorInfl.score));
+    const { label } = classifyRegime(x, y);
+    return {
+      id: anchor.id,
+      label: anchor.label,
+      shortLabel: anchor.shortLabel,
+      dateLabel: anchor.dateLabel,
+      x,
+      y,
+      regime: label,
+      narrative: anchor.narrative,
+    };
+  });
+
   const overrideCount = [
     ...growthRes.indicators,
     ...inflationRes.indicators,
@@ -487,7 +527,7 @@ export function computeRegimeFromIndicators(
 
   const todayPoint: QuadrantPoint = {
     id: 'today',
-    label: hasOverrides ? "Today (What-If)" : "Today (Dec '26)",
+    label: hasOverrides ? 'Today (What-If)' : "Today (Dec '26)",
     shortLabel: hasOverrides ? 'What-If' : 'Today',
     dateLabel: 'Dec 5, 2026',
     x: growthRes.score,
@@ -495,7 +535,7 @@ export function computeRegimeFromIndicators(
     regime: activeRegime,
     narrative: hasOverrides
       ? `Simulated What-If regime (${overrideCount} indicator${overrideCount > 1 ? 's' : ''} adjusted vs. Dec 5 baseline).`
-      : 'Late-cycle reflation: resilient US/SG growth and strong Q3 EPS offset by sticky >3% US Core PCE & high real TIPS.',
+      : 'Late-cycle reflation: resilient US/DM/SG PMIs and strong forward EPS (+15.8%) offset by sticky >3% US Core PCE & tight real TIPS.',
   };
 
   const trajectory: QuadrantPoint[] = [...historicalPoints, todayPoint];
@@ -564,6 +604,7 @@ export function computeRegimeFromIndicators(
     liquidityRealRatesScore: liquidityRes.score,
     inflationPressureY,
     trajectory,
+    historicalAnchors,
     baselinePoint,
     activeRegime,
     regimeTone,
@@ -757,3 +798,13 @@ export function computeRegimeState(inputs: RegimeZScoreInputs): RegimeModelOutpu
     }),
   };
 }
+
+/**
+ * Computed Dec 5, 2026 baseline constants exported for cross-pillar sync (Pillar 3 M_Regime).
+ */
+export const BASELINE_REGIME_OUTPUT = computeRegimeFromIndicators();
+export const BASELINE_GROWTH_SCORE = BASELINE_REGIME_OUTPUT.macroGrowthScore;
+export const BASELINE_INFLATION_POLICY_SCORE =
+  BASELINE_REGIME_OUTPUT.inflationPolicyScore;
+export const BASELINE_LIQUIDITY_SCORE =
+  BASELINE_REGIME_OUTPUT.liquidityRealRatesScore;

@@ -26,6 +26,26 @@ export function generateCioBriefMarkdown(
     return `| ${uPt.tenor}${uPt.tenor === fxState.activeTenor ? ' (Active)' : ''} | ${uPt.forwardOutright.toFixed(4)} (${fmtPips(uPt.forwardPointsPips)}) | ${fmtRet(uPt.exactReturnPct)} p.a. | ${aPt.forwardOutright.toFixed(4)} (${fmtPips(aPt.forwardPointsPips)}) | ${fmtRet(aPt.exactReturnPct)} p.a. |`;
   });
 
+  const usdActiveTrend = fxState.usdMonthlyTrend.statsByTenor[fxState.activeTenor];
+  const audActiveTrend = fxState.audMonthlyTrend.statsByTenor[fxState.activeTenor];
+  const fmtBps = (bps: number) => `${bps >= 0 ? '+' : ''}${bps} bps`;
+
+  const oisOverrideSummary = [
+    ...fxState.usdSgdCurve.flatMap((pt) => {
+      const items: string[] = [];
+      if (pt.foreignOverridden) items.push(`SOFR ${pt.tenor} OIS: ${pt.rawForeignOisPct.toFixed(2)}%`);
+      if (pt.soraOverridden) items.push(`SORA ${pt.tenor} OIS: ${pt.rawSoraOisPct.toFixed(2)}%`);
+      if (pt.basisOverridden) items.push(`USD/SGD ${pt.tenor} Basis: ${fmtBps(pt.rawBasisBps)}`);
+      return items;
+    }),
+    ...fxState.audSgdCurve.flatMap((pt) => {
+      const items: string[] = [];
+      if (pt.foreignOverridden) items.push(`RBA ${pt.tenor} OIS: ${pt.rawForeignOisPct.toFixed(2)}%`);
+      if (pt.basisOverridden) items.push(`AUD/SGD ${pt.tenor} Basis: ${fmtBps(pt.rawBasisBps)}`);
+      return items;
+    }),
+  ].join(', ');
+
   const assetLines = houseViewRows.map((row) => {
     const stance = STANCE_LABELS[row.effectiveStance];
     const overrideNote = row.isOverridden
@@ -105,10 +125,14 @@ export function generateCioBriefMarkdown(
       ? [`- **Active Pillar 3 Indicator What-Ifs:** ${overriddenHouseViewIndicators}`]
       : []),
     ``,
-    `## 3. Currency & Multi-Tenor FX Hedge Cost (Exact Compounding CIP — Active Tenor: ${fxState.activeTenor})`,
-    `- **USD/SGD Spot:** ${BASELINE_ANCHORS.usdSgdSpot.toFixed(4)} | ${fxState.activeTenor} Fwd: ${fxState.usdSgd.forwardOutright.toFixed(4)} (${fmtPips(fxState.usdSgd.forwardPointsPips)}, B/E Spot ${fxState.usdSgd.breakEvenSpot.toFixed(4)}) | Exact ${fxState.activeTenor} CIP Hedge Return: ${fmtRet(usdRet)} p.a. (O/N SOFR ${fx.sofr.toFixed(2)}% → ${fxState.activeTenor} OIS ${fxState.usdSgd.foreignRatePct.toFixed(2)}% vs. SORA ${fxState.usdSgd.soraPct.toFixed(2)}% + ${fxState.usdSgd.basisBps >= 0 ? '+' : ''}${fxState.usdSgd.basisBps} bps basis; Linear: ${fmtRet(fxState.usdSgd.linearReturnPct)})`,
-    `- **AUD/SGD Spot:** ${BASELINE_ANCHORS.audSgdSpot.toFixed(4)} | ${fxState.activeTenor} Fwd: ${fxState.audSgd.forwardOutright.toFixed(4)} (${fmtPips(fxState.audSgd.forwardPointsPips)}, B/E Spot ${fxState.audSgd.breakEvenSpot.toFixed(4)}) | Exact ${fxState.activeTenor} CIP Hedge Return: ${fmtRet(audRet)} p.a. (O/N RBA ${fx.rba.toFixed(2)}% → ${fxState.activeTenor} OIS ${fxState.audSgd.foreignRatePct.toFixed(2)}% vs. SORA ${fxState.audSgd.soraPct.toFixed(2)}% + ${fxState.audSgd.basisBps >= 0 ? '+' : ''}${fxState.audSgd.basisBps} bps basis; Linear: ${fmtRet(fxState.audSgd.linearReturnPct)})`,
-    `- **Tenor Execution (12M vs. 3M Roll):** USD/SGD **${fxState.usdExecution.recommendation}** (${fxState.usdExecution.lockIn12mVsRoll3mBps >= 0 ? '+' : ''}${fxState.usdExecution.lockIn12mVsRoll3mBps} bps) | AUD/SGD **${fxState.audExecution.recommendation}** (${fxState.audExecution.lockIn12mVsRoll3mBps >= 0 ? '+' : ''}${fxState.audExecution.lockIn12mVsRoll3mBps} bps)${fxState.curveSlopeShockBps !== 0 ? ` | Curve Slope Shock: ${fxState.curveSlopeShockBps >= 0 ? '+' : ''}${fxState.curveSlopeShockBps} bps` : ''}`,
+    `## 3. Currency & Multi-Tenor FX Hedge Cost (Exact OIS CIP — Active Tenor: ${fxState.activeTenor})`,
+    `- **USD/SGD Spot:** ${BASELINE_ANCHORS.usdSgdSpot.toFixed(4)} | ${fxState.activeTenor} Fwd: ${fxState.usdSgd.forwardOutright.toFixed(4)} (${fmtPips(fxState.usdSgd.forwardPointsPips)}, B/E Spot ${fxState.usdSgd.breakEvenSpot.toFixed(4)}) | Exact ${fxState.activeTenor} CIP Hedge Return: ${fmtRet(usdRet)} p.a. (SOFR ${fxState.activeTenor} OIS ${fxState.usdSgd.foreignRatePct.toFixed(2)}% vs. SORA ${fxState.activeTenor} OIS ${fxState.usdSgd.soraPct.toFixed(2)}% + ${fmtBps(fxState.usdSgd.basisBps)} basis; Ref SOFR ${fx.sofr.toFixed(2)}%; Linear: ${fmtRet(fxState.usdSgd.linearReturnPct)})`,
+    `- **AUD/SGD Spot:** ${BASELINE_ANCHORS.audSgdSpot.toFixed(4)} | ${fxState.activeTenor} Fwd: ${fxState.audSgd.forwardOutright.toFixed(4)} (${fmtPips(fxState.audSgd.forwardPointsPips)}, B/E Spot ${fxState.audSgd.breakEvenSpot.toFixed(4)}) | Exact ${fxState.activeTenor} CIP Hedge Return: ${fmtRet(audRet)} p.a. (RBA ${fxState.activeTenor} OIS ${fxState.audSgd.foreignRatePct.toFixed(2)}% vs. SORA ${fxState.activeTenor} OIS ${fxState.audSgd.soraPct.toFixed(2)}% + ${fmtBps(fxState.audSgd.basisBps)} basis; Ref RBA ${fx.rba.toFixed(2)}%; Linear: ${fmtRet(fxState.audSgd.linearReturnPct)})`,
+    `- **Tenor Execution (1Y vs. 3M Roll):** USD/SGD **${fxState.usdExecution.recommendation}** (${fmtBps(fxState.usdExecution.lockIn1yVsRoll3mBps)}) | AUD/SGD **${fxState.audExecution.recommendation}** (${fmtBps(fxState.audExecution.lockIn1yVsRoll3mBps)})`,
+    `- **12M Monthly Hedge Cost Trend (Jan–Dec 2026, ${fxState.activeTenor}):** USD/SGD Avg ${fmtRet(usdActiveTrend.avg12mPct)} (Range ${fmtRet(usdActiveTrend.min12mPct)}–${fmtRet(usdActiveTrend.max12mPct)}, MoM ${fmtBps(usdActiveTrend.momChangeBps)}) | AUD/SGD Avg ${fmtRet(audActiveTrend.avg12mPct)} (Range ${fmtRet(audActiveTrend.min12mPct)}–${fmtRet(audActiveTrend.max12mPct)}, MoM ${fmtBps(audActiveTrend.momChangeBps)})`,
+    ...(oisOverrideSummary
+      ? [`- **Active Pillar 4 OIS Overrides:** ${oisOverrideSummary}`]
+      : []),
     `- **MAS S$NEER Overlay:** ${fxState.sneer.bandLabel} → Global Equities Hedge: ${fxState.sneer.equityHedgeGuidance} | FI & Private Credit: ${fxState.sneer.fiPrivateCreditGuidance}`,
     ``,
     `| Tenor | USD/SGD Fwd (Pips) | USD/SGD Exact CIP | AUD/SGD Fwd (Pips) | AUD/SGD Exact CIP |`,

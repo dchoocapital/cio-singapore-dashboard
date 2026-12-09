@@ -16,9 +16,9 @@ export interface RiskIndicatorDef {
   scale: 'linear' | 'log';
   /** Observed baseline reading as of Dec 5, 2026 */
   currentValue: number;
-  /** 10-year structural mean (raw level for linear; raw median/mean for log -> ln(mean10Y)) */
+  /** Structural 20Y/10Y cycle mean (raw level for linear; raw median/mean for log -> ln(mean10Y)) */
   mean10Y: number;
-  /** 10-year structural std (in raw units for linear; in log units for log) */
+  /** Structural 20Y/10Y cycle std (in raw units for linear; in log units for log) */
   std10Y: number;
   /**
    * For engine='stress': +1 = higher value means HIGHER stress.
@@ -36,7 +36,14 @@ export interface RiskIndicatorDef {
 }
 
 export interface HistoricalRiskEpisode {
-  id: 'dec-2025' | 'aug-2024' | 'oct-2022' | 'mar-2020';
+  id:
+    | 'dec-2025'
+    | 'nov-2021'
+    | 'aug-2024'
+    | 'mar-2023'
+    | 'oct-2022'
+    | 'mar-2020'
+    | 'oct-2008';
   label: string;
   shortLabel: string;
   dateLabel: string;
@@ -45,10 +52,9 @@ export interface HistoricalRiskEpisode {
 }
 
 /**
- * Engine 2A — 6 Pure Market-Stress Plumbing Indicators (OFR FSI / STLFSI4 aligned).
- * Replaces slow lagged macro probits (NY Fed Rec. Odds) and ambiguous-polarity
- * level variables (10Y Real Yield, SOFR-SORA policy carry) with true cross-asset
- * volatility, credit, and USD/SGD funding stress channels.
+ * Engine 2A — 6 Pure Market-Stress Plumbing Indicators (OFR FSI / STLFSI4 aligned),
+ * calibrated to full 20-year structural cycle volatility (including GFC & COVID).
+ * Uses tenor-matched 3M Financial CP minus 3M T-Bill + live Pillar 4 negative CCS basis.
  */
 export const STRESS_INDICATORS: RiskIndicatorDef[] = [
   {
@@ -63,7 +69,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     scale: 'log',
     currentValue: 19.74,
     mean10Y: 17.5,
-    std10Y: 0.32,
+    std10Y: 0.36,
     polarity: 1,
     weight: 0.22,
     min: 9,
@@ -85,7 +91,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     scale: 'linear',
     currentValue: 0.94,
     mean10Y: 0.89,
-    std10Y: 0.09,
+    std10Y: 0.1,
     polarity: 1,
     weight: 0.13,
     min: 0.7,
@@ -107,7 +113,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     scale: 'log',
     currentValue: 102.0,
     mean10Y: 82.0,
-    std10Y: 0.3,
+    std10Y: 0.32,
     polarity: 1,
     weight: 0.2,
     min: 45,
@@ -128,12 +134,12 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     decimals: 0,
     scale: 'log',
     currentValue: 368,
-    mean10Y: 415,
-    std10Y: 0.28,
+    mean10Y: 420,
+    std10Y: 0.35,
     polarity: 1,
     weight: 0.2,
     min: 220,
-    max: 1100,
+    max: 1800,
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2',
@@ -142,8 +148,8 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
   {
     id: 'asia-hy-oas',
     engine: 'stress',
-    name: 'Asia / EM High Yield Credit OAS',
-    shortName: 'Asia/EM HY',
+    name: 'EM / Asia HY Corporate OAS',
+    shortName: 'EM/Asia HY',
     channel: 'APAC Credit',
     region: 'APAC',
     unit: 'bps',
@@ -151,7 +157,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     scale: 'log',
     currentValue: 445,
     mean10Y: 510,
-    std10Y: 0.3,
+    std10Y: 0.34,
     polarity: 1,
     weight: 0.1,
     min: 260,
@@ -164,7 +170,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
   {
     id: 'usd-sgd-funding',
     engine: 'stress',
-    name: 'USD/SGD Funding Stress (SOFR−TBill + Neg. CCS Basis)',
+    name: 'USD/SGD Funding Stress (3M CP−TBill + Neg. CCS Basis)',
     shortName: 'USD/SGD Fund.',
     channel: 'FX Plumbing',
     region: 'SG',
@@ -173,21 +179,21 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     scale: 'linear',
     currentValue: 14,
     mean10Y: 18,
-    std10Y: 20,
+    std10Y: 22,
     polarity: 1,
     weight: 0.15,
     min: 0,
     max: 140,
     step: 2,
-    source: 'NY Fed / MAS + P4 Basis',
-    seriesCode: 'FRED:SOFR-DGS3MO+CCS',
+    source: 'Fed / MAS + P4 Basis',
+    seriesCode: 'FRED:DCPF3M-DGS3MO+CCS',
     asOf: 'Dec 5, 2026',
   },
 ];
 
 /**
  * Engine 2B — 8 Cross-Asset Risk-On / Risk-Off (RORO) Appetite Indicators
- * (Goldman Sachs RAI & Chari-Stedman-Lundblad RORO aligned).
+ * (Goldman Sachs RAI ex-Gold & Chari-Stedman-Lundblad RORO aligned).
  */
 export const RORO_INDICATORS: RiskIndicatorDef[] = [
   // 1. Equity Internals (30%)
@@ -219,24 +225,24 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     id: 'cyclical-def',
     engine: 'roro',
     domainId: 'equityInternals',
-    name: 'US Cyclicals/Small vs. Large/Def (3M Rel.)',
-    shortName: 'Cyc/Def 3M',
+    name: 'US High-Beta vs. Low-Vol (SPHB/SPLV 3M Rel.)',
+    shortName: 'Beta/LowV 3M',
     channel: 'Risk Breadth',
     region: 'US',
     unit: '%',
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 1.8,
-    mean10Y: 0.0,
-    std10Y: 5.5,
+    currentValue: 2.2,
+    mean10Y: 0.5,
+    std10Y: 6.0,
     polarity: 1,
     weight: 0.12,
     min: -18,
     max: 18,
     step: 0.5,
-    source: 'NYSE / Russell',
-    seriesCode: 'YAHOO:IWM/SPY_3M',
+    source: 'Invesco / S&P',
+    seriesCode: 'YAHOO:SPHB/SPLV_3M',
     asOf: 'Dec 5, 2026',
   },
 
@@ -316,27 +322,27 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     asOf: 'Dec 5, 2026',
   },
   {
-    id: 'copper-gold-3m',
+    id: 'copper-3m',
     engine: 'roro',
     domainId: 'creditCyclicals',
-    name: 'Copper / Gold Ratio 3M Change',
-    shortName: 'Cu/Au 3M',
+    name: 'Copper Futures 3M Return (ex-Gold Cyclical)',
+    shortName: 'Copper 3M',
     channel: 'Global Growth',
     region: 'Global',
     unit: '%',
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 1.5,
-    mean10Y: 0.0,
-    std10Y: 8.0,
+    currentValue: 3.8,
+    mean10Y: 1.0,
+    std10Y: 8.5,
     polarity: 1,
     weight: 0.12,
-    min: -25,
-    max: 25,
+    min: -30,
+    max: 30,
     step: 0.5,
     source: 'COMEX Futures',
-    seriesCode: 'YAHOO:HG=F/GC=F_3M',
+    seriesCode: 'YAHOO:HG=F_3M',
     asOf: 'Dec 5, 2026',
   },
 
@@ -369,8 +375,8 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     id: 'dxy-3m',
     engine: 'roro',
     domainId: 'fxHavens',
-    name: 'USD Index (DXY) 3M Change',
-    shortName: 'DXY 3M Δ',
+    name: 'Fed Broad Trade-Weighted USD 3M Change',
+    shortName: 'Broad USD 3M Δ',
     channel: 'Safe Haven',
     region: 'Global',
     unit: '%',
@@ -378,14 +384,14 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     signed: true,
     scale: 'linear',
     currentValue: 1.6,
-    mean10Y: 0.2,
-    std10Y: 3.5,
+    mean10Y: 0.3,
+    std10Y: 2.5,
     polarity: -1,
     weight: 0.12,
     min: -12,
     max: 12,
     step: 0.2,
-    source: 'ICE / FRED',
+    source: 'Federal Reserve / FRED',
     seriesCode: 'FRED:DTWEXBGS_3M',
     asOf: 'Dec 5, 2026',
   },
@@ -441,8 +447,9 @@ export const RORO_DOMAIN_META: Record<
 };
 
 /**
- * Curated Historical Risk Regime Benchmarks run through the exact same
- * Engine 2A (Systemic Stress) and Engine 2B (Cross-Asset RORO) models.
+ * 7 Curated Historical Risk Regime Benchmarks spanning 20 years of market cycles
+ * (Euphoria, Constructive Risk-On, Vol/Carry Unwind, Regional Bank Stress, Rate Shock, COVID, GFC),
+ * all run through the exact same Engine 2A (Systemic Stress) and Engine 2B (Cross-Asset RORO) models.
  */
 export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
   {
@@ -464,10 +471,35 @@ export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
       'apxj-200d': 5.8,
       'sti-200d': 4.6,
       'hy-oas-3m': -28,
-      'copper-gold-3m': 4.2,
+      'copper-3m': 5.5,
       'aud-jpy-3m': 3.8,
       'dxy-3m': -1.1,
       'gold-200d': 9.2,
+    },
+  },
+  {
+    id: 'nov-2021',
+    label: "Nov '21 (Euphoria)",
+    shortLabel: "Nov '21",
+    dateLabel: 'Nov 2021',
+    narrative:
+      'Late-cycle complacent euphoria: calm credit and rates plumbing paired with stretched high-beta equity, copper, and FX carry leadership.',
+    values: {
+      vix: 16.5,
+      'vix-term': 0.86,
+      move: 68.0,
+      'us-hy-oas': 305,
+      'asia-hy-oas': 420,
+      'usd-sgd-funding': 8,
+      'spx-200d': 11.5,
+      'cyclical-def': 8.5,
+      'apxj-200d': 2.5,
+      'sti-200d': 6.5,
+      'hy-oas-3m': -35,
+      'copper-3m': 7.5,
+      'aud-jpy-3m': 7.2,
+      'dxy-3m': -1.5,
+      'gold-200d': 1.5,
     },
   },
   {
@@ -489,10 +521,35 @@ export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
       'apxj-200d': -1.8,
       'sti-200d': -0.9,
       'hy-oas-3m': 52,
-      'copper-gold-3m': -7.5,
+      'copper-3m': -7.5,
       'aud-jpy-3m': -9.4,
       'dxy-3m': -1.8,
       'gold-200d': 11.4,
+    },
+  },
+  {
+    id: 'mar-2023',
+    label: "Mar '23 (SVB Stress)",
+    shortLabel: "Mar '23",
+    dateLabel: 'Mar 2023',
+    narrative:
+      'US regional bank / rates-vol shock (MOVE spike & CP funding stress) contained by Fed BTFP backstop while broad equities held above 200D SMA — Policy Watch.',
+    values: {
+      vix: 23.0,
+      'vix-term': 1.01,
+      move: 165.0,
+      'us-hy-oas': 485,
+      'asia-hy-oas': 520,
+      'usd-sgd-funding': 38,
+      'spx-200d': 1.8,
+      'cyclical-def': -3.5,
+      'apxj-200d': 0.5,
+      'sti-200d': 0.4,
+      'hy-oas-3m': 40,
+      'copper-3m': 2.0,
+      'aud-jpy-3m': -2.2,
+      'dxy-3m': -0.8,
+      'gold-200d': 7.5,
     },
   },
   {
@@ -501,7 +558,7 @@ export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
     shortLabel: "Oct '22",
     dateLabel: 'Oct 2022',
     narrative:
-      'Global sovereign rate shock (MOVE surge, UK Gilt stress, surging DXY) driving broad Risk-Off across equities, APAC, and credit.',
+      'Sovereign rate bear market (MOVE surge, UK Gilt stress, Broad USD jump) driving Deep Risk-Off without systemic bank/credit freeze — elevated Policy Watch.',
     values: {
       vix: 28.5,
       'vix-term': 0.99,
@@ -514,7 +571,7 @@ export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
       'apxj-200d': -16.2,
       'sti-200d': -4.8,
       'hy-oas-3m': 85,
-      'copper-gold-3m': -6.2,
+      'copper-3m': -8.5,
       'aud-jpy-3m': -2.5,
       'dxy-3m': 7.4,
       'gold-200d': -7.8,
@@ -539,10 +596,35 @@ export const RISK_HISTORICAL_EPISODES: HistoricalRiskEpisode[] = [
       'apxj-200d': -18.4,
       'sti-200d': -19.0,
       'hy-oas-3m': 340,
-      'copper-gold-3m': -19.5,
+      'copper-3m': -19.5,
       'aud-jpy-3m': -15.2,
       'dxy-3m': 6.8,
       'gold-200d': 6.5,
+    },
+  },
+  {
+    id: 'oct-2008',
+    label: "Oct '08 (GFC)",
+    shortLabel: "Oct '08",
+    dateLabel: 'Oct 2008',
+    narrative:
+      'Global Financial Crisis 6/6 systemic plumbing freeze: extreme VIX/MOVE, HY OAS >1,600 bps, and 3M CP funding breakdown — maximum capital preservation.',
+    values: {
+      vix: 70.0,
+      'vix-term': 1.32,
+      move: 185.0,
+      'us-hy-oas': 1650,
+      'asia-hy-oas': 1150,
+      'usd-sgd-funding': 140,
+      'spx-200d': -24.5,
+      'cyclical-def': -17.5,
+      'apxj-200d': -25.0,
+      'sti-200d': -20.0,
+      'hy-oas-3m': 350,
+      'copper-3m': -28.0,
+      'aud-jpy-3m': -18.0,
+      'dxy-3m': 11.5,
+      'gold-200d': -8.0,
     },
   },
 ];

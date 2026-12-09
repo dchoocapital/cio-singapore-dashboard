@@ -36,6 +36,17 @@ export interface Pillar2FxContext {
   basisBps: number;
 }
 
+export interface Pillar2ValuationContext {
+  /** S&P 500 Forward 12M P/E (default 17.1x from Pillar 3 'us-fwd-pe') */
+  usFwdPe?: number;
+  /** MSCI Asia ex-JP Forward 12M P/E (default 12.4x from Pillar 3 'asia-fwd-pe') */
+  asiaFwdPe?: number;
+  /** Singapore STI Forward 12M P/E (default 11.6x from Pillar 3 'sg-sti-pe') */
+  sgStiPe?: number;
+  /** US 10Y Real TIPS Yield in % (default 2.78% from Pillar 1 'us-10y-real') */
+  us10yRealTips?: number;
+}
+
 export interface ComputedRiskIndicator {
   def: RiskIndicatorDef;
   value: number;
@@ -164,8 +175,8 @@ export interface EvaluatedRiskEpisode {
   breachedCount: number;
 }
 
-/** Right-shift inflection for one-sided stress CDF so median normal conditions sit near ~29/100 */
-const STRESS_CDF_SHIFT = 0.55;
+/** Right-shift inflection for one-sided stress CDF calibrated to 20Y historical crisis thresholds */
+const STRESS_CDF_SHIFT = 0.9;
 const STRESS_Z_MIN = -2.5;
 const STRESS_Z_MAX = 3.0;
 const RORO_Z_MIN = -2.5;
@@ -626,7 +637,8 @@ export function classifyValuationBucket(percentile: number): ValuationBucket {
 
 export function deriveMatrixSignal(
   seed: RiskMatrixSeed,
-  isSystemicCrisis = false
+  isSystemicCrisis = false,
+  isRatesVolShock = false
 ): {
   signal: string;
   signalTone: RiskMatrixRow['signalTone'];
@@ -647,12 +659,24 @@ export function deriveMatrixSignal(
   // Systemic Crisis Override Gate for non-safe-haven sleeves
   if (isSystemicCrisis) {
     if (seed.id === 'mx-gov') {
+      if (isRatesVolShock) {
+        return {
+          signal: 'Short Dur. / Cash',
+          signalTone: 'amber',
+          crisisOverridden: true,
+        };
+      }
       return { signal: 'Flight-to-Quality', signalTone: 'blue', crisisOverridden: true };
     }
     if (seed.trendScore === 'negative') {
       return { signal: 'Risk-Off / Preserve', signalTone: 'rose', crisisOverridden: true };
     }
     return { signal: 'Crisis Caution', signalTone: 'rose', crisisOverridden: true };
+  }
+
+  // Even outside full Systemic Crisis, severe rates volatility (MOVE >= 125) guards against buying long duration
+  if (seed.id === 'mx-gov' && isRatesVolShock) {
+    return { signal: 'Short Dur. / Cash', signalTone: 'amber', crisisOverridden: false };
   }
 
   if (seed.trendScore === 'positive') {
@@ -697,14 +721,20 @@ function classifyTrendFromDelta(
   return 'mixed';
 }
 
+function clampPercentile(raw: number): number {
+  return Math.max(5, Math.min(95, Math.round(raw)));
+}
+
 /**
  * Engine 2C — Dynamic 6-Sleeve Risk-On / Risk-Off Matrix
- * Connects live Engine 2A (Systemic Stress) and Engine 2B (Cross-Asset RORO)
- * inputs into sleeve-level trend, valuation percentile, and Crisis Override Gate.
+ * Connects live Engine 2A (Systemic Stress), Engine 2B (Cross-Asset RORO),
+ * and live Pillar 1 / Pillar 3 valuation inputs into sleeve-level trend,
+ * 10Y valuation percentile, and a rate-shock-aware Crisis Override Gate.
  */
 export function computeDynamicRiskMatrix(
   stress: CrisisModelOutput,
-  roro: RoroModelOutput
+  roro: RoroModelOutput,
+  valuationContext: Pillar2ValuationContext = {}
 ): RiskMatrixRow[] {
   const isCrisis = stress.score >= 66;
   const getVal = (id: string, fallback: number): number => {
@@ -722,16 +752,45 @@ export function computeDynamicRiskMatrix(
   const hy3mDelta = getVal('hy-oas-3m', 18);
   const moveIdx = getVal('move', 102);
   const gold200d = getVal('gold-200d', 14.5);
+  const isRatesVolShock = moveIdx >= 125;
+
+  const usFwdPe = Number.isFinite(valuationContext.usFwdPe)
+    ? (valuationContext.usFwdPe as number)
+    : BASELINE_ANCHORS.sp500FwdPe;
+  const asiaFwdPe = Number.isFinite(valuationContext.asiaFwdPe)
+    ? (valuationContext.asiaFwdPe as number)
+    : 12.4;
+  const sgStiPe = Number.isFinite(valuationContext.sgStiPe)
+    ? (valuationContext.sgStiPe as number)
+    : 11.6;
+  const us10yRealTips = Number.isFinite(valuationContext.us10yRealTips)
+    ? (valuationContext.us10yRealTips as number)
+    : BASELINE_ANCHORS.us10yRealTips;
 
   const fmtPct = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}% vs 200D`;
 
+  // Dynamic 10Y Valuation Percentiles (0 = cheapest, 100 = richest)
+  const usValPct = clampPercentile(((usFwdPe - 13.5) / 11.0) * 100);
+  const usValTag =
+    usValPct <= 35 ? 'Below 10Y' : usValPct >= 66 ? 'Rich vs 10Y' : 'Near 10Y Avg';
+
+  const asiaValPct = clampPercentile(((asiaFwdPe - 10.5) / 6.0) * 100);
+  const asiaValTag =
+    asiaValPct <= 35 ? 'Discount' : asiaValPct >= 66 ? 'Extended' : 'Fair';
+
+  const sgValPct = clampPercentile(((sgStiPe - 9.5) / 5.0) * 100);
+  const sgValTag =
+    sgValPct <= 35 ? 'Deep Value' : sgValPct >= 66 ? 'Full Multiple' : 'Div. Buffer';
+
   // Dynamic HY valuation percentile: tighter OAS = richer (higher percentile)
-  const hyValPct = Math.max(
-    5,
-    Math.min(95, Math.round(100 - ((hyOas - 250) / (700 - 250)) * 100))
-  );
+  const hyValPct = clampPercentile(100 - ((hyOas - 250) / (700 - 250)) * 100);
   const hyValBucketLabel =
     hyValPct >= 66 ? 'Tight / Rich' : hyValPct <= 35 ? 'Wide / Cheap' : 'Fair';
+
+  // Dynamic Long Govies valuation percentile (inverted: higher Real TIPS = cheaper bonds)
+  const govValPct = clampPercentile(((3.25 - us10yRealTips) / 3.75) * 100);
+  const govValTag =
+    govValPct <= 35 ? 'Cheap' : govValPct >= 66 ? 'Rich / Low Real' : 'Fair';
 
   const dynamicSeeds: RiskMatrixSeed[] = [
     {
@@ -739,24 +798,24 @@ export function computeDynamicRiskMatrix(
       sleeve: 'US Equities (S&P 500)',
       trendLabel: fmtPct(spx200d),
       trendScore: classifyTrendFromDelta(spx200d, 5.0, -2.0),
-      valuationLabel: `${BASELINE_ANCHORS.sp500FwdPe.toFixed(1)}x (Below 10Y)`,
-      valuationPercentile: 32,
+      valuationLabel: `${usFwdPe.toFixed(1)}x (${usValTag})`,
+      valuationPercentile: usValPct,
     },
     {
       id: 'mx-asia',
       sleeve: 'Asia ex-Japan',
       trendLabel: fmtPct(apxj200d),
       trendScore: classifyTrendFromDelta(apxj200d, 4.0, -2.0),
-      valuationLabel: 'Attractive Discount',
-      valuationPercentile: 24,
+      valuationLabel: `${asiaFwdPe.toFixed(1)}x (${asiaValTag})`,
+      valuationPercentile: asiaValPct,
     },
     {
       id: 'mx-sg',
       sleeve: 'Singapore (STI)',
       trendLabel: fmtPct(sti200d),
       trendScore: classifyTrendFromDelta(sti200d, 4.0, -2.0),
-      valuationLabel: 'High Div. Buffer',
-      valuationPercentile: 44,
+      valuationLabel: `${sgStiPe.toFixed(1)}x (${sgValTag})`,
+      valuationPercentile: sgValPct,
     },
     {
       id: 'mx-hy',
@@ -775,14 +834,14 @@ export function computeDynamicRiskMatrix(
       id: 'mx-gov',
       sleeve: 'Long Govies (US/SG/AU)',
       trendLabel:
-        moveIdx >= 115
+        moveIdx >= 125
           ? `MOVE ${moveIdx.toFixed(0)} (Vol Shock)`
           : moveIdx >= 98
           ? `MOVE ${moveIdx.toFixed(0)} (Pressured)`
           : `MOVE ${moveIdx.toFixed(0)} (Stabilizing)`,
       trendScore: moveIdx >= 98 ? 'negative' : moveIdx <= 80 ? 'positive' : 'mixed',
-      valuationLabel: `Real ${BASELINE_ANCHORS.us10yRealTips.toFixed(2)}% (Cheap)`,
-      valuationPercentile: 22,
+      valuationLabel: `Real ${us10yRealTips.toFixed(2)}% (${govValTag})`,
+      valuationPercentile: govValPct,
     },
     {
       id: 'mx-gold',
@@ -799,7 +858,11 @@ export function computeDynamicRiskMatrix(
 
   return dynamicSeeds.map((seed) => {
     const valuationBucket = classifyValuationBucket(seed.valuationPercentile);
-    const { signal, signalTone, crisisOverridden } = deriveMatrixSignal(seed, isCrisis);
+    const { signal, signalTone, crisisOverridden } = deriveMatrixSignal(
+      seed,
+      isCrisis,
+      isRatesVolShock
+    );
     return {
       id: seed.id,
       sleeve: seed.sleeve,

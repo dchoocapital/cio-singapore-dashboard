@@ -37,8 +37,6 @@ export interface FxParameters {
   sora: number;
   basisBps: number;
   sneerBandPct: number;
-  /** Parallel 12M-vs-O/N foreign OIS curve slope shock in bps (- = deeper cut pricing, + = hike pricing) */
-  curveSlopeShockBps?: number;
 }
 
 export interface RegimeZScoreInputs {
@@ -77,6 +75,7 @@ export interface AssetDefinition {
   floatingSpreadBps?: number;
   metricLabel: string;
   defaultDriver: string;
+  /** @deprecated Legacy static factor snapshot retained for type compatibility only; Pillar 3 derives M/F/V/T bottom-up from live engines and observable indicators. */
   baseFactors: FourFactorScores;
   /** How strongly asset macro score moves with Pillar 1 growth (+1 pro-cyclical, -1 defensive) */
   growthBeta: number;
@@ -157,7 +156,6 @@ export const DEFAULT_FX: FxParameters = {
   sora: 1.43,
   basisBps: 0,
   sneerBandPct: 1.1,
-  curveSlopeShockBps: 0,
 };
 
 /**
@@ -270,7 +268,7 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     sleeve: 'Equities',
     name: 'US Equities',
     sub: 'S&P 500 (7,344.73)',
-    defaultTactical: 3,
+    defaultTactical: 2,
     defaultMom: 'up',
     defaultStrategic: 'OW',
     ccy: 'USD',
@@ -370,7 +368,7 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     sleeve: 'Gov Rates',
     name: 'Singapore Long-Term Gov Rates',
     sub: 'SG 10Y SGS',
-    defaultTactical: 3,
+    defaultTactical: 2,
     defaultMom: 'up',
     defaultStrategic: 'OW',
     ccy: 'SGD',
@@ -410,7 +408,7 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     sleeve: 'Credit',
     name: 'Investment Grade Credit',
     sub: 'US / Global IG (OAS 99 bps)',
-    defaultTactical: 4,
+    defaultTactical: 3,
     defaultMom: 'up',
     defaultStrategic: 'OW',
     ccy: 'USD',
@@ -450,7 +448,7 @@ export const BASELINE_ASSETS: AssetDefinition[] = [
     sleeve: 'Private Credit',
     name: 'Senior Direct Lending (PC)',
     sub: 'Floating Rate (SOFR + 500 bps)',
-    defaultTactical: 4,
+    defaultTactical: 3,
     defaultMom: 'flat',
     defaultStrategic: 'OW',
     ccy: 'USD',

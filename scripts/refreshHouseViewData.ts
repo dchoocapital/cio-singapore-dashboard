@@ -22,12 +22,15 @@
  *   - hy-oas-3m       : FRED BAMLH0A0HYM2 3M change (bps)
  *   - us-spx-200d     : FRED SP500 % distance vs 200-trading-day SMA
  *   - sg10y-yield     : MAS SGS 10Y Benchmark Yield Open API (%)
+ *   - sg10y-3m-chg    : MAS SGS 10Y 3M change (~63 trading days, bps)
+ *
+ * Live-Derived Automatically in Pillar 3 (no import needed):
+ *   - us-erp-derived, sg10y-real-yield-derived (SG 10Y - P1 Core CPI), pc-illiq-prem-derived (DL Spread - HY OAS)
  *
  * Consensus / ETF / Private Credit Series (manual / FactSet / Bloomberg CSV merge):
- *   - us-ntm-eps, us-eps-rev, us-fwd-pe, asia-ntm-eps, asia-fwd-pe, asia-apxj-200d,
- *     cn-eps-rev, cn-fwd-pe, cn-csi-200d, sg-sti-div-yield, sg-sti-pe, sg-sti-50d,
- *     sg10y-real-yield, sg10y-3m-chg, au10y-real-yield, au10y-3m-chg,
- *     pc-spread-sofr, pc-icr, pc-illiq-prem, pc-cdli-4q
+ *   - us-ntm-eps, us-eps-rev, us-fwd-pe, asia-ntm-eps, asia-eps-rev, asia-fwd-pe, asia-apxj-200d,
+ *     cn-eps-rev, cn-fwd-pe, cn-csi-200d, sg-sti-div-yield, sg-sti-pe, sg-sti-200d,
+ *     au10y-real-yield, au10y-3m-chg, pc-spread-sofr, pc-icr, pc-loan-200d
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -51,7 +54,7 @@ interface HouseViewSnapshotOutput {
 
 const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
 const MAS_SGS_URL =
-  'https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc';
+  'https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=70&sort=end_of_day%20desc';
 
 function parseArgs(argv: string[]): { dryRun: boolean; outPath: string | null } {
   let dryRun = false;
@@ -85,20 +88,21 @@ async function fetchFredSeries(
     .filter((obs) => Number.isFinite(obs.value));
 }
 
-async function fetchMasSg10y(): Promise<{ date: string; value: number } | null> {
+async function fetchMasSg10yHistory(): Promise<
+  Array<{ date: string; value: number }>
+> {
   const res = await fetch(MAS_SGS_URL);
   if (!res.ok) throw new Error(`MAS SGS API failed with HTTP ${res.status}`);
   const json = (await res.json()) as {
     result?: { records?: Array<Record<string, string>> };
   };
   const records = json.result?.records ?? [];
-  for (const row of records) {
-    const val = Number(row.sgs_10y ?? row.yield_10y);
-    if (Number.isFinite(val)) {
-      return { date: row.end_of_day ?? 'latest', value: Number(val.toFixed(2)) };
-    }
-  }
-  return null;
+  return records
+    .map((row) => ({
+      date: row.end_of_day ?? 'latest',
+      value: Number(row.sgs_10y ?? row.yield_10y),
+    }))
+    .filter((pt) => Number.isFinite(pt.value));
 }
 
 async function run(): Promise<void> {
@@ -110,7 +114,7 @@ async function run(): Promise<void> {
       asOf: '2026-12-05',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 5, 2026 Pillar 3 32-indicator baseline template)',
+        mode: 'dry-run (Dec 5, 2026 Pillar 3 31-indicator baseline template)',
       },
       indicators: {
         'us-ntm-eps': 15.8,
@@ -118,6 +122,7 @@ async function run(): Promise<void> {
         'us-fwd-pe': 17.1,
         'us-spx-200d': 4.2,
         'asia-ntm-eps': 13.5,
+        'asia-eps-rev': 0.3,
         'asia-fwd-pe': 12.4,
         'asia-apxj-200d': 6.5,
         'cn-eps-rev': -0.5,
@@ -125,12 +130,11 @@ async function run(): Promise<void> {
         'cn-csi-200d': -1.8,
         'sg-sti-div-yield': 4.85,
         'sg-sti-pe': 11.6,
-        'sg-sti-50d': -3.2,
+        'sg-sti-200d': 2.1,
         'us10y-yield': 4.93,
         'us10y-real-tips': 2.78,
         'us10y-3m-chg': 38,
         'sg10y-yield': 2.23,
-        'sg10y-real-yield': 0.33,
         'sg10y-3m-chg': -14,
         'au10y-yield': 4.86,
         'au10y-real-yield': 1.65,
@@ -143,8 +147,7 @@ async function run(): Promise<void> {
         'hy-oas-3m': 18,
         'pc-spread-sofr': 500,
         'pc-icr': 1.75,
-        'pc-illiq-prem': 132,
-        'pc-cdli-4q': 9.45,
+        'pc-loan-200d': 1.8,
       },
       notes: [
         'Paste this JSON directly into Pillar 3 -> Sub-Section 3B -> Import.',
@@ -245,17 +248,24 @@ async function run(): Promise<void> {
   }
 
   try {
-    const sg10y = await fetchMasSg10y();
-    if (sg10y) {
-      indicators['sg10y-yield'] = sg10y.value;
-      sources['sg10y-yield'] = `MAS Open Data (${sg10y.date})`;
+    const sg10ySeries = await fetchMasSg10yHistory();
+    if (sg10ySeries[0]) {
+      indicators['sg10y-yield'] = Number(sg10ySeries[0].value.toFixed(2));
+      sources['sg10y-yield'] = `MAS Open Data (${sg10ySeries[0].date})`;
+      const idx3m = Math.min(sg10ySeries.length - 1, 63);
+      if (idx3m > 20) {
+        indicators['sg10y-3m-chg'] = Math.round(
+          (sg10ySeries[0].value - sg10ySeries[idx3m].value) * 100
+        );
+        sources['sg10y-3m-chg'] = `MAS Open Data 3M Δ (${sg10ySeries[0].date})`;
+      }
     }
   } catch (err) {
     notes.push(`MAS SG 10Y fetch error: ${(err as Error).message}`);
   }
 
   notes.push(
-    'Consensus equity multiples/EPS, APAC ETF trends, and Private Credit (CDLI/ICR) series retain baseline values unless merged manually.'
+    'Consensus equity multiples/EPS, APAC ETF trends, and Private Credit (Loan/BDC 200D, ICR) series retain baseline values unless merged manually.'
   );
 
   const output: HouseViewSnapshotOutput = {

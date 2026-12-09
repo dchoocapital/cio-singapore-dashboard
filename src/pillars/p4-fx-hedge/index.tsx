@@ -4,6 +4,7 @@ import { DEFAULT_FX_TENOR, FX_TENORS } from '../../data/fxCurveDec2026';
 import { useCioStore, type SubSectionState } from '../../store/cioStore';
 import { CipTermCurveCard } from './components/CipTermCurveCard';
 import { FxKpiStrip } from './components/FxKpiStrip';
+import { HedgeCostTrendCard } from './components/HedgeCostTrendCard';
 import { HedgedYieldChart } from './components/HedgedYieldChart';
 import { RateSimulatorPanel } from './components/RateSimulatorPanel';
 import type { FxModelOutput, HedgedYieldRow } from './model';
@@ -16,9 +17,10 @@ interface Pillar4FxHedgeProps {
 const P4_SUBS: Array<{ id: SubSectionState['p4']; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'kpi', label: '4A KPI Strip' },
-  { id: 'curve', label: '4B CIP Curve & Fwd Pts' },
-  { id: 'simulator', label: '4C Rate & S$NEER Sim' },
-  { id: 'chart', label: '4D Hedged Yield' },
+  { id: 'curve', label: '4B OIS Curve & Fwd Pts' },
+  { id: 'trend', label: '4C 12M Monthly Trend' },
+  { id: 'simulator', label: '4D Parallel Sim' },
+  { id: 'chart', label: '4E Hedged Yield' },
 ];
 
 export function Pillar4FxHedge({
@@ -34,15 +36,16 @@ export function Pillar4FxHedge({
 
   const isModified =
     activeTenor !== DEFAULT_FX_TENOR ||
+    fxState.hasOisOverrides ||
     Math.abs(fx.sofr - DEFAULT_FX.sofr) > 1e-6 ||
     Math.abs(fx.rba - DEFAULT_FX.rba) > 1e-6 ||
     Math.abs(fx.sora - DEFAULT_FX.sora) > 1e-6 ||
     fx.basisBps !== DEFAULT_FX.basisBps ||
-    Math.abs(fx.sneerBandPct - DEFAULT_FX.sneerBandPct) > 1e-6 ||
-    (fx.curveSlopeShockBps ?? 0) !== (DEFAULT_FX.curveSlopeShockBps ?? 0);
+    Math.abs(fx.sneerBandPct - DEFAULT_FX.sneerBandPct) > 1e-6;
 
   const showKpi = subView === 'all' || subView === 'kpi';
   const showCurve = subView === 'all' || subView === 'curve';
+  const showTrend = subView === 'all' || subView === 'trend';
   const showSim = subView === 'all' || subView === 'simulator';
   const showChart = subView === 'all' || subView === 'chart';
 
@@ -61,14 +64,15 @@ export function Pillar4FxHedge({
               {isModified && (
                 <span
                   data-testid="p4-modified-badge"
-                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200"
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 tabular-nums"
                 >
                   What-If Active
+                  {fxState.oisOverrideCount > 0 ? ` (${fxState.oisOverrideCount} OIS)` : ''}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              O/N-anchored multi-tenor CIP curve (1M / 3M / 6M / 12M) for USD/SGD &amp; AUD/SGD, synced live to Pillar 2 Carry Watch &amp; Funding Stress, Pillar 3 SGD-hedged yields, and CIO Brief.
+              Direct (1M, 3M, 6M, 1Y) OIS CIP hedge cost &amp; 12-month monthly trend for USD/SGD &amp; AUD/SGD, synced live to Pillar 2 Carry Watch &amp; Funding Stress, Pillar 3 SGD-hedged yields, and CIO Brief.
             </p>
           </div>
 
@@ -88,7 +92,7 @@ export function Pillar4FxHedge({
                   data-testid={`btn-tenor-${tenor}`}
                   onClick={() => setFxTenor(tenor)}
                   className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition ${
-                    activeTenor === tenor
+                    fxState.activeTenor === tenor
                       ? 'bg-red-600 text-white shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -132,11 +136,13 @@ export function Pillar4FxHedge({
 
       {showCurve && <CipTermCurveCard fxState={fxState} />}
 
+      {showTrend && <HedgeCostTrendCard fxState={fxState} />}
+
       {(showSim || showChart) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
           {showSim && (
             <div className={showChart ? 'lg:col-span-4' : 'lg:col-span-12'}>
-              <RateSimulatorPanel sneer={fxState.sneer} />
+              <RateSimulatorPanel fxState={fxState} />
             </div>
           )}
           {showChart && (

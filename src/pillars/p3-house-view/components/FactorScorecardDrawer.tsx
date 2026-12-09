@@ -348,7 +348,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                               toneClassName:
                                 'bg-slate-100 text-slate-600 border-slate-200',
                             }}
-                            zBadgeText={`ΔM ${drv.contribution >= 0 ? '+' : ''}${drv.contribution.toFixed(
+                            zBadgeText={`M ${drv.contribution >= 0 ? '+' : ''}${drv.contribution.toFixed(
                               2
                             )}`}
                             zBadgeToneClassName={getZBadgeTone(drv.contribution * 2)}
@@ -360,7 +360,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                                 <strong className="text-slate-900">
                                   {drv.currentScore}/100
                                 </strong>{' '}
-                                (Baseline {drv.baselineScore}/100
+                                (vs. {drv.baselineScore} neutral
                                 {deltaScore !== 0
                                   ? `, ${deltaScore > 0 ? '+' : ''}${deltaScore} pts`
                                   : ''}
@@ -369,11 +369,11 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                             }
                             historyContext={
                               <span>
-                                Adjust underlying drivers inside{' '}
+                                Pure neutral-centered attribution from{' '}
                                 <strong className="text-slate-700">
                                   {drv.sourcePillar}
                                 </strong>{' '}
-                                to shift M_Regime live
+                                (zero hardcoded macro offset)
                               </span>
                             }
                             provenanceText={`${drv.sourcePillar} • Cross-Pillar Live Link`}
@@ -385,7 +385,12 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                     {breakdown.indicators.map((ind) => {
                       const def = ind.def;
                       const weightPct = Math.round(ind.weight * 100);
-                      const polarityLabel = ind.polarity === 1 ? '+dir' : '−inv';
+                      const scaleOrDir =
+                        ind.scale === 'log'
+                          ? 'log-z'
+                          : ind.polarity === 1
+                          ? '+dir'
+                          : '−inv';
                       const isTransformed = def?.transform && def.transform !== 'raw';
 
                       return (
@@ -394,7 +399,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                           testId={`p3-ind-${ind.id}`}
                           tag={ind.channel}
                           name={ind.name}
-                          metaLabel={`(${weightPct}% wt • ${polarityLabel})`}
+                          metaLabel={`(${weightPct}% wt • ${scaleOrDir})`}
                           extraBadge={
                             ind.liveBadgeText
                               ? {
@@ -443,11 +448,12 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                                   •{' '}
                                 </>
                               )}
-                              10Y Avg:{' '}
+                              {ind.scale === 'log' ? '20Y Med:' : '10Y Avg:'}{' '}
                               <strong className="text-slate-700">
                                 {ind.formattedMean10Y}
                               </strong>{' '}
-                              (σ {ind.std10Y})
+                              (σ {ind.std10Y}
+                              {ind.scale === 'log' ? ' ln' : ''})
                             </span>
                           }
                           provenanceText={`${ind.source} • ${ind.seriesCode}`}

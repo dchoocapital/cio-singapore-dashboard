@@ -11,7 +11,14 @@ import {
   type ScenarioProbabilities,
   type StrategicStance,
 } from '../data/baselineDec2026';
-import { DEFAULT_FX_TENOR, type FxTenor } from '../data/fxCurveDec2026';
+import {
+  DEFAULT_FX_TENOR,
+  DEFAULT_OIS_INPUT_VALUES,
+  normalizeFxTenor,
+  OIS_INPUT_META,
+  type FxTenor,
+  type OisInputKey,
+} from '../data/fxCurveDec2026';
 import {
   DEFAULT_REGIME_INDICATOR_VALUES,
   REGIME_INDICATORS,
@@ -67,7 +74,7 @@ export interface SubSectionState {
   p1: 'all' | 'quadrant' | 'subscores';
   p2: 'all' | 'crisis' | 'roro' | 'matrix';
   p3: 'all' | 'table' | 'scorecard';
-  p4: 'all' | 'kpi' | 'curve' | 'simulator' | 'chart';
+  p4: 'all' | 'kpi' | 'curve' | 'trend' | 'simulator' | 'chart';
   p5: 'all' | 'scenarios' | 'history';
 }
 
@@ -91,6 +98,7 @@ export interface SavedSnapshot {
   crisisScore: number;
   roroScore?: number;
   fx: FxParameters;
+  oisCurveOverrides?: Record<string, number>;
   scenarios: ScenarioProbabilities;
   regimeIndicatorOverrides?: Record<string, number>;
   riskIndicatorOverrides?: Record<string, number>;
@@ -118,6 +126,7 @@ export interface CioStoreState {
   houseViewIndicatorOverrides: Record<string, number>;
   activeRiskEpisodeId: HistoricalRiskEpisode['id'] | null;
   fx: FxParameters;
+  oisCurveOverrides: Record<string, number>;
   activeTenor: FxTenor;
   showLinearBreakdown: boolean;
   scenarios: ScenarioProbabilities;
@@ -147,6 +156,9 @@ export interface CioStoreState {
 
   setFxParam: (key: keyof FxParameters, value: number) => void;
   setFxTenor: (tenor: FxTenor) => void;
+  setOisQuote: (key: OisInputKey, value: number) => void;
+  resetOisQuote: (key: OisInputKey) => void;
+  importOisQuotes: (values: Record<string, number>) => void;
   toggleLinearBreakdown: () => void;
   resetFx: () => void;
 
@@ -206,7 +218,8 @@ export function deriveCioModels(input: {
   riskIndicatorOverrides?: Record<string, number>;
   houseViewIndicatorOverrides?: Record<string, number>;
   fx: FxParameters;
-  activeTenor?: FxTenor;
+  oisCurveOverrides?: Record<string, number>;
+  activeTenor?: FxTenor | string;
   scenarios: ScenarioProbabilities;
   assetOverrides: Record<string, AssetOverride>;
 }): DerivedCioState {
@@ -218,19 +231,38 @@ export function deriveCioModels(input: {
   const fxState = computeFxHedgeState(
     input.fx,
     effectiveSg10y,
-    input.activeTenor ?? DEFAULT_FX_TENOR
+    normalizeFxTenor(input.activeTenor),
+    input.oisCurveOverrides ?? {}
   );
   const p2FxContext = {
     usdSgdHedgeReturnPct: fxState.usdSgd.exactReturnPct,
     basisBps: input.fx.basisBps,
   };
   const riskOverrides = input.riskIndicatorOverrides ?? {};
+  const regimeOverrides = input.regimeIndicatorOverrides ?? {};
   const crisis = computeSystemicStress(riskOverrides, p2FxContext);
   const roro = computeRoroAppetite(riskOverrides);
   const riskPosture = synthesizeRiskPosture(crisis, roro);
-  const riskMatrix = computeDynamicRiskMatrix(crisis, roro);
+  const riskMatrix = computeDynamicRiskMatrix(crisis, roro, {
+    usFwdPe: Number.isFinite(houseViewOverrides['us-fwd-pe'])
+      ? houseViewOverrides['us-fwd-pe']
+      : DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['us-fwd-pe'],
+    asiaFwdPe: Number.isFinite(houseViewOverrides['asia-fwd-pe'])
+      ? houseViewOverrides['asia-fwd-pe']
+      : DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['asia-fwd-pe'],
+    sgStiPe: Number.isFinite(houseViewOverrides['sg-sti-pe'])
+      ? houseViewOverrides['sg-sti-pe']
+      : DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['sg-sti-pe'],
+    us10yRealTips: Number.isFinite(regimeOverrides['us-10y-real'])
+      ? regimeOverrides['us-10y-real']
+      : DEFAULT_REGIME_INDICATOR_VALUES['us-10y-real'],
+  });
   const riskEpisodes = evaluateHistoricalRiskEpisodes(p2FxContext);
   const scenarioMetrics = computeScenarioMetrics(BASELINE_ASSETS, input.scenarios);
+  const sgCoreCpiInd = regime.subScores
+    .find((s) => s.id === 'inflationPolicy')
+    ?.indicators.find((i) => i.def.id === 'sg-core-cpi');
+  const sgCoreCpiPct = sgCoreCpiInd?.value ?? 1.9;
   const houseViewRows = computeHouseViewRows({
     assets: BASELINE_ASSETS,
     overrides: input.assetOverrides,
@@ -239,6 +271,7 @@ export function deriveCioModels(input: {
     liquidityRealRatesScore: regime.liquidityRealRatesScore,
     crisisScore: crisis.score,
     roroScore: roro.score,
+    sgCoreCpiPct,
     fxState,
     scenarioMetrics,
     houseViewIndicatorOverrides: houseViewOverrides,
@@ -295,6 +328,7 @@ export const useCioStore = create<CioStoreState>()(
       houseViewIndicatorOverrides: {},
       activeRiskEpisodeId: null,
       fx: { ...DEFAULT_FX },
+      oisCurveOverrides: {},
       activeTenor: DEFAULT_FX_TENOR,
       showLinearBreakdown: false,
       scenarios: { ...DEFAULT_SCENARIO_PROBS },
@@ -435,7 +469,54 @@ export const useCioStore = create<CioStoreState>()(
           fx: { ...state.fx, [key]: value },
         })),
 
-      setFxTenor: (activeTenor) => set({ activeTenor }),
+      setFxTenor: (activeTenor) => set({ activeTenor: normalizeFxTenor(activeTenor) }),
+
+      setOisQuote: (key, value) =>
+        set((state) => {
+          const meta = OIS_INPUT_META[key];
+          if (!meta || !Number.isFinite(value)) return state;
+          const clamped = Math.min(meta.max, Math.max(meta.min, value));
+          const next = { ...state.oisCurveOverrides };
+          if (Math.abs(clamped - meta.baseline) <= 1e-6) {
+            delete next[key];
+          } else {
+            next[key] = clamped;
+          }
+          return { oisCurveOverrides: next };
+        }),
+
+      resetOisQuote: (key) =>
+        set((state) => {
+          const next = { ...state.oisCurveOverrides };
+          delete next[key];
+          return { oisCurveOverrides: next };
+        }),
+
+      importOisQuotes: (values) =>
+        set((state) => {
+          const next = { ...state.oisCurveOverrides };
+          let applied = 0;
+          for (const [rawKey, val] of Object.entries(values)) {
+            const key = rawKey as OisInputKey;
+            if (key in DEFAULT_OIS_INPUT_VALUES && Number.isFinite(val)) {
+              const meta = OIS_INPUT_META[key];
+              const clamped = Math.min(meta.max, Math.max(meta.min, val));
+              if (Math.abs(clamped - meta.baseline) <= 1e-6) {
+                delete next[key];
+              } else {
+                next[key] = clamped;
+              }
+              applied += 1;
+            }
+          }
+          return {
+            oisCurveOverrides: next,
+            toastMessage:
+              applied > 0
+                ? `Imported ${applied} OIS curve quote${applied > 1 ? 's' : ''} into Pillar 4`
+                : state.toastMessage,
+          };
+        }),
 
       toggleLinearBreakdown: () =>
         set((state) => ({ showLinearBreakdown: !state.showLinearBreakdown })),
@@ -443,8 +524,9 @@ export const useCioStore = create<CioStoreState>()(
       resetFx: () =>
         set({
           fx: { ...DEFAULT_FX },
+          oisCurveOverrides: {},
           activeTenor: DEFAULT_FX_TENOR,
-          toastMessage: 'FX rates, OIS curve & tenor reset to Dec 5 market levels',
+          toastMessage: 'OIS curves, parallel shifts & tenor reset to Dec 5 market levels',
         }),
 
       setScenarioProb: (key, value) =>
@@ -663,6 +745,7 @@ export const useCioStore = create<CioStoreState>()(
           crisisScore: derived.crisis.score,
           roroScore: derived.roro.score,
           fx: { ...state.fx },
+          oisCurveOverrides: { ...state.oisCurveOverrides },
           scenarios: { ...state.scenarios },
           regimeIndicatorOverrides: { ...state.regimeIndicatorOverrides },
           riskIndicatorOverrides: { ...state.riskIndicatorOverrides },
@@ -681,7 +764,8 @@ export const useCioStore = create<CioStoreState>()(
         if (!snap) return;
         set({
           fx: { ...DEFAULT_FX, ...snap.fx },
-          activeTenor: snap.activeTenor ?? DEFAULT_FX_TENOR,
+          oisCurveOverrides: { ...(snap.oisCurveOverrides ?? {}) },
+          activeTenor: normalizeFxTenor(snap.activeTenor),
           scenarios: { ...snap.scenarios },
           regimeIndicatorOverrides: { ...(snap.regimeIndicatorOverrides ?? {}) },
           riskIndicatorOverrides: { ...(snap.riskIndicatorOverrides ?? {}) },
@@ -717,6 +801,7 @@ export const useCioStore = create<CioStoreState>()(
         riskIndicatorOverrides: state.riskIndicatorOverrides,
         houseViewIndicatorOverrides: state.houseViewIndicatorOverrides,
         fx: state.fx,
+        oisCurveOverrides: state.oisCurveOverrides,
         activeTenor: state.activeTenor,
         showLinearBreakdown: state.showLinearBreakdown,
         scenarios: state.scenarios,

@@ -40,10 +40,11 @@ const SIGNAL_TONE: Record<RegimeModelOutput['bottomUpSignal']['tone'], string> =
 };
 
 const SAMPLE_IMPORT_SNIPPET = `{
-  "us-pmi": 51.8,
-  "us-core-pce": 2.4,
-  "sg-core-cpi": 1.6,
-  "policy-bias": -60
+  "us-pmi": 52.8,
+  "us-cfnai": 0.15,
+  "us-core-pce": 1.9,
+  "us-core-pce-3m": 1.7,
+  "sg-core-cpi": 1.5
 }`;
 
 export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
@@ -157,7 +158,7 @@ export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
           applyButtonTestId="btn-apply-import"
           title="Import Macro Snapshot (JSON or CSV)"
           scriptPath="scripts/refreshMacroData.ts"
-          csvExample="us-pmi,51.8"
+          csvExample="us-pmi,52.8"
           sampleLabel="Load Disinflation Sample"
           sampleSnippet={SAMPLE_IMPORT_SNIPPET}
           value={importText}
@@ -263,7 +264,7 @@ export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
                         name={ind.def.name}
                         metaLabel={`(${Math.round(ind.def.weight * 100)}% wt • ${
                           ind.def.polarity === 1 ? '+dir' : '−inv'
-                        })`}
+                        }${ind.def.scale === 'log' ? ' • log' : ''})`}
                         zBadgeText={`z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`}
                         zBadgeToneClassName={zTone}
                         isOverridden={ind.isOverridden}
@@ -282,11 +283,11 @@ export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
                             <strong className="text-slate-700">
                               {ind.formattedThreeYearAgo}
                             </strong>{' '}
-                            • 10Y Avg:{' '}
+                            • Anchor:{' '}
                             <strong className="text-slate-700">
                               {ind.formattedMean10Y}
                             </strong>{' '}
-                            (σ {ind.def.std10Y})
+                            ({ind.def.anchorBasis}, σ {ind.def.std10Y})
                           </>
                         }
                         provenanceText={`${ind.def.source} • ${ind.def.seriesCode}`}

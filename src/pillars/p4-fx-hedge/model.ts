@@ -1,14 +1,21 @@
 import {
   BASELINE_ANCHORS,
+  DEFAULT_FX,
   type AssetDefinition,
   type CurrencyCode,
   type FxParameters,
 } from '../../data/baselineDec2026';
 import {
   DEFAULT_FX_TENOR,
-  FX_TENOR_CURVE_DEC2026,
+  FX_MONTHLY_OIS_HISTORY_2026,
+  FX_OIS_CURVE_DEC2026,
+  FX_TENORS,
+  getOisInputKey,
+  normalizeFxTenor,
+  OIS_INPUT_META,
   type FxTenor,
-  type FxTenorDefinition,
+  type OisInputKey,
+  type TenorOisQuote,
 } from '../../data/fxCurveDec2026';
 import {
   ASSET_YIELD_INDICATOR_MAP,
@@ -34,8 +41,11 @@ export interface HedgeReturnBreakdown {
   compoundingDiffBps: number;
   /** Unannualized period hedge return over the tenor horizon (%) */
   periodReturnPct: number;
+  /** Effective tenor OIS rate (%) used for CIP */
   foreignRatePct: number;
+  /** Effective tenor SORA OIS rate (%) used for CIP */
   soraPct: number;
+  /** Effective tenor cross-currency basis (bps) used for CIP */
   basisBps: number;
 }
 
@@ -44,20 +54,69 @@ export interface TenorHedgePoint extends HedgeReturnBreakdown {
   shortNote: string;
   months: number;
   yearFraction: number;
+  /** Direct per-tenor OIS input keys for inline editing & resets */
+  foreignInputKey: OisInputKey;
+  soraInputKey: OisInputKey;
+  basisInputKey: OisInputKey;
+  /** Raw per-tenor base/override values before parallel curve shifts */
+  rawForeignOisPct: number;
+  rawSoraOisPct: number;
+  rawBasisBps: number;
+  foreignOverridden: boolean;
+  soraOverridden: boolean;
+  basisOverridden: boolean;
 }
 
 export type TenorExecutionRecommendation =
-  | 'Lock 12M Forward'
+  | 'Lock 1Y Forward'
   | 'Roll 3M Forward'
   | 'Tenor Neutral';
 
 export interface TenorExecutionSignal {
   pair: FxPair;
-  /** Annualized bps advantage of locking 12M forward vs. rolling 3M forward (+ = 12M cheaper) */
-  lockIn12mVsRoll3mBps: number;
+  /** Annualized bps advantage of locking 1Y forward vs. rolling 3M forward (+ = 1Y cheaper) */
+  lockIn1yVsRoll3mBps: number;
   recommendation: TenorExecutionRecommendation;
   tone: 'emerald' | 'amber' | 'slate';
   rationale: string;
+}
+
+export interface MonthlyTenorHedgeReading {
+  foreignOisPct: number;
+  soraOisPct: number;
+  basisBps: number;
+  exactReturnPct: number;
+}
+
+export interface MonthlyHedgeCostPoint {
+  monthIso: string;
+  label: string;
+  policyNote: string;
+  isLiveCurrentMonth: boolean;
+  ratesByTenor: Record<FxTenor, MonthlyTenorHedgeReading>;
+}
+
+export interface TenorTrendStats {
+  tenor: FxTenor;
+  latestPct: number;
+  priorMonthPct: number;
+  /** Latest (Dec 26) minus prior month (Nov 26) in bps (+ = less drag / cheaper) */
+  momChangeBps: number;
+  /** Latest (Dec 26) minus Jan 26 in bps (+ = less drag over 12M window) */
+  change12mBps: number;
+  avg12mPct: number;
+  /** Deepest drag (most negative hedge return) across 12M window */
+  min12mPct: number;
+  min12mLabel: string;
+  /** Lightest drag (highest hedge return) across 12M window */
+  max12mPct: number;
+  max12mLabel: string;
+}
+
+export interface PairMonthlyTrend {
+  pair: FxPair;
+  points: MonthlyHedgeCostPoint[];
+  statsByTenor: Record<FxTenor, TenorTrendStats>;
 }
 
 export interface MasSneerSignal {
@@ -83,28 +142,40 @@ export interface HedgedYieldRow {
   fxBreakEvenDeprecPct: number;
 }
 
+export interface ParallelShiftSummary {
+  sofrBps: number;
+  rbaBps: number;
+  soraBps: number;
+  basisBps: number;
+}
+
 export interface FxModelOutput {
   activeTenor: FxTenor;
-  curveSlopeShockBps: number;
-  /** Overnight / spot policy rate anchors (0 bps curve origin) */
+  /** Spot policy reference rates (synced with Pillar 3 floating SOFR+spread & SG curve roll) */
   spotSofrPct: number;
   spotRbaPct: number;
   spotSoraPct: number;
   spotBasisBps: number;
+  parallelShiftsBps: ParallelShiftSummary;
+  oisOverrideCount: number;
+  hasOisOverrides: boolean;
   usdSgd: HedgeReturnBreakdown;
   audSgd: HedgeReturnBreakdown;
   usdSgdCurve: TenorHedgePoint[];
   audSgdCurve: TenorHedgePoint[];
   usdExecution: TenorExecutionSignal;
   audExecution: TenorExecutionSignal;
+  usdMonthlyTrend: PairMonthlyTrend;
+  audMonthlyTrend: PairMonthlyTrend;
   sneer: MasSneerSignal;
   sg10yBenchmarkPct: number;
 }
 
 /**
- * Exact Compounding 1Y CIP Hedge Return (Foreign -> SGD):
- * HedgeReturn = ((1 + r_SORA) / (1 + r_Foreign) - 1) + basisBps / 10000
- * Returns value in percentage points p.a. (e.g., -2.41 means -2.41% p.a.).
+ * Exact Compounding CIP Hedge Return (Foreign -> SGD) for any tenor T (in years):
+ *   h_period(T) = ((1 + r_SORA_OIS(T) * T) / (1 + r_Foreign_OIS(T) * T) - 1) + (basisBps(T) / 10000) * T
+ *   h_ann(T)    = (h_period(T) / T) * 100
+ * Returns value in percentage points p.a. (e.g., -2.37 means -2.37% p.a.).
  */
 export function computeExactCipHedgeReturnPct(
   soraPct: number,
@@ -122,7 +193,7 @@ export function computeExactCipHedgeReturnPct(
 
 /**
  * Linear spread approximation for side-by-side comparison:
- * LinearReturn = (r_SORA - r_Foreign) + basisBps / 100
+ * LinearReturn = (r_SORA_OIS - r_Foreign_OIS) + basisBps / 100
  */
 export function computeLinearHedgeReturnPct(
   soraPct: number,
@@ -132,19 +203,60 @@ export function computeLinearHedgeReturnPct(
   return soraPct - foreignRatePct + basisBps / 100;
 }
 
+function clampOisValue(key: OisInputKey, value: number): number {
+  const meta = OIS_INPUT_META[key];
+  return Math.min(meta.max, Math.max(meta.min, value));
+}
+
+function resolveRawOisValue(
+  key: OisInputKey,
+  overrides: Record<string, number>
+): { value: number; isOverridden: boolean } {
+  const meta = OIS_INPUT_META[key];
+  const raw = overrides[key];
+  if (Number.isFinite(raw)) {
+    const clamped = clampOisValue(key, raw);
+    return {
+      value: clamped,
+      isOverridden: Math.abs(clamped - meta.baseline) > 1e-6,
+    };
+  }
+  return { value: meta.baseline, isOverridden: false };
+}
+
 /**
- * Computes a single forward tenor point (exact CIP, linear spread, forward outright,
- * forward points in pips, and break-even spot) for a given pair and tenor definition.
+ * Computes a single forward tenor point directly from explicit tenor OIS rates and basis.
  */
-export function computeTenorCipPoint(
-  pair: FxPair,
-  spot: number,
-  soraPct: number,
-  foreignRatePct: number,
-  basisBps: number,
-  tenorDef: FxTenorDefinition
-): TenorHedgePoint {
-  const t = tenorDef.yearFraction;
+export function computeTenorCipPoint(params: {
+  pair: FxPair;
+  spot: number;
+  quote: TenorOisQuote;
+  foreignRatePct: number;
+  soraPct: number;
+  basisBps: number;
+  rawForeignOisPct: number;
+  rawSoraOisPct: number;
+  rawBasisBps: number;
+  foreignOverridden: boolean;
+  soraOverridden: boolean;
+  basisOverridden: boolean;
+}): TenorHedgePoint {
+  const {
+    pair,
+    spot,
+    quote,
+    foreignRatePct,
+    soraPct,
+    basisBps,
+    rawForeignOisPct,
+    rawSoraOisPct,
+    rawBasisBps,
+    foreignOverridden,
+    soraOverridden,
+    basisOverridden,
+  } = params;
+
+  const t = quote.yearFraction;
   const exactReturnPct = computeExactCipHedgeReturnPct(
     soraPct,
     foreignRatePct,
@@ -162,10 +274,10 @@ export function computeTenorCipPoint(
 
   return {
     pair,
-    tenor: tenorDef.tenor,
-    label: tenorDef.label,
-    shortNote: tenorDef.shortNote,
-    months: tenorDef.months,
+    tenor: quote.tenor,
+    label: quote.label,
+    shortNote: quote.shortNote,
+    months: quote.months,
     yearFraction: t,
     spot,
     forwardOutright,
@@ -179,17 +291,29 @@ export function computeTenorCipPoint(
     foreignRatePct,
     soraPct,
     basisBps,
+    foreignInputKey: getOisInputKey(pair === 'USD/SGD' ? 'sofr' : 'rba', quote.tenor),
+    soraInputKey: getOisInputKey('sora', quote.tenor),
+    basisInputKey: getOisInputKey(
+      pair === 'USD/SGD' ? 'usd-basis' : 'aud-basis',
+      quote.tenor
+    ),
+    rawForeignOisPct,
+    rawSoraOisPct,
+    rawBasisBps,
+    foreignOverridden,
+    soraOverridden,
+    basisOverridden,
   };
 }
 
 /**
- * Builds the 1M / 3M / 6M / 12M CIP forward curve for USD/SGD or AUD/SGD,
- * anchored to Overnight (O/N) policy rates (fx.sofr, fx.rba, fx.sora, fx.basisBps)
- * plus Dec 5, 2026 Market OIS offsets and optional foreign OIS Curve Slope Shock.
+ * Builds the explicit (1M, 3M, 6M, 1Y) CIP forward curve directly from each tenor's
+ * observable OIS rates & cross-currency basis (plus per-tenor overrides & optional parallel shifts).
  */
 export function computePairCipCurve(
   pair: FxPair,
   fx: FxParameters,
+  oisCurveOverrides: Record<string, number> = {},
   spot?: number
 ): TenorHedgePoint[] {
   const effectiveSpot =
@@ -197,45 +321,50 @@ export function computePairCipCurve(
     (pair === 'USD/SGD'
       ? BASELINE_ANCHORS.usdSgdSpot
       : BASELINE_ANCHORS.audSgdSpot);
-  const slopeShockBps = fx.curveSlopeShockBps ?? 0;
 
-  return FX_TENOR_CURVE_DEC2026.map((tenorDef) => {
-    const foreignBase = pair === 'USD/SGD' ? fx.sofr : fx.rba;
-    const foreignOffsetBps =
-      pair === 'USD/SGD' ? tenorDef.sofrOffsetBps : tenorDef.rbaOffsetBps;
-    const basisOffsetBps =
-      pair === 'USD/SGD'
-        ? tenorDef.usdSgdBasisOffsetBps
-        : tenorDef.audSgdBasisOffsetBps;
+  const foreignShiftPct =
+    pair === 'USD/SGD' ? fx.sofr - DEFAULT_FX.sofr : fx.rba - DEFAULT_FX.rba;
+  const soraShiftPct = fx.sora - DEFAULT_FX.sora;
+  const basisShiftBps = fx.basisBps - DEFAULT_FX.basisBps;
+
+  return FX_OIS_CURVE_DEC2026.map((quote) => {
+    const foreignKey = getOisInputKey(pair === 'USD/SGD' ? 'sofr' : 'rba', quote.tenor);
+    const soraKey = getOisInputKey('sora', quote.tenor);
+    const basisKey = getOisInputKey(
+      pair === 'USD/SGD' ? 'usd-basis' : 'aud-basis',
+      quote.tenor
+    );
+
+    const rawForeign = resolveRawOisValue(foreignKey, oisCurveOverrides);
+    const rawSora = resolveRawOisValue(soraKey, oisCurveOverrides);
+    const rawBasis = resolveRawOisValue(basisKey, oisCurveOverrides);
 
     const foreignRatePct = Math.max(
       0,
-      Number(
-        (
-          foreignBase +
-          (foreignOffsetBps + tenorDef.slopeWeight * slopeShockBps) / 100
-        ).toFixed(4)
-      )
+      Number((rawForeign.value + foreignShiftPct).toFixed(4))
     );
-    const soraPct = Math.max(
-      0,
-      Number((fx.sora + tenorDef.soraOffsetBps / 100).toFixed(4))
-    );
-    const basisBps = fx.basisBps + basisOffsetBps;
+    const soraPct = Math.max(0, Number((rawSora.value + soraShiftPct).toFixed(4)));
+    const basisBps = Math.round(rawBasis.value + basisShiftBps);
 
-    return computeTenorCipPoint(
+    return computeTenorCipPoint({
       pair,
-      effectiveSpot,
-      soraPct,
+      spot: effectiveSpot,
+      quote,
       foreignRatePct,
+      soraPct,
       basisBps,
-      tenorDef
-    );
+      rawForeignOisPct: rawForeign.value,
+      rawSoraOisPct: rawSora.value,
+      rawBasisBps: rawBasis.value,
+      foreignOverridden: rawForeign.isOverridden,
+      soraOverridden: rawSora.isOverridden,
+      basisOverridden: rawBasis.isOverridden,
+    });
   });
 }
 
 /**
- * Compares 12M lock-in hedge return vs. rolling 3M forwards to emit an actionable
+ * Compares 1Y lock-in hedge return vs. rolling 3M forwards to emit an actionable
  * CIO tenor execution signal.
  */
 export function computeTenorExecutionSignal(
@@ -243,40 +372,217 @@ export function computeTenorExecutionSignal(
   curve: TenorHedgePoint[]
 ): TenorExecutionSignal {
   const p3m = curve.find((p) => p.tenor === '3M') ?? curve[0];
-  const p12m = curve.find((p) => p.tenor === '12M') ?? curve[curve.length - 1];
-  const diffBps = Math.round((p12m.exactReturnPct - p3m.exactReturnPct) * 100);
+  const p1y = curve.find((p) => p.tenor === '1Y') ?? curve[curve.length - 1];
+  const diffBps = Math.round((p1y.exactReturnPct - p3m.exactReturnPct) * 100);
 
   if (diffBps >= 8) {
     return {
       pair,
-      lockIn12mVsRoll3mBps: diffBps,
-      recommendation: 'Lock 12M Forward',
+      lockIn1yVsRoll3mBps: diffBps,
+      recommendation: 'Lock 1Y Forward',
       tone: 'emerald',
-      rationale: `12M saves +${diffBps} bps p.a. vs. 3M roll via OIS cut pricing & longer compounding relief.`,
+      rationale: `1Y saves +${diffBps} bps p.a. vs. 3M roll via lower 1Y OIS pricing & longer compounding relief.`,
     };
   }
 
   if (diffBps <= -8) {
     return {
       pair,
-      lockIn12mVsRoll3mBps: diffBps,
+      lockIn1yVsRoll3mBps: diffBps,
       recommendation: 'Roll 3M Forward',
       tone: 'amber',
       rationale: `3M roll saves +${Math.abs(
         diffBps
-      )} bps p.a. vs. 12M lock-in as upward OIS slope / hike pricing steepens back-end carry.`,
+      )} bps p.a. vs. 1Y lock-in as higher 1Y OIS or wider 1Y basis steepens back-end drag.`,
     };
   }
 
   return {
     pair,
-    lockIn12mVsRoll3mBps: diffBps,
+    lockIn1yVsRoll3mBps: diffBps,
     recommendation: 'Tenor Neutral',
     tone: 'slate',
-    rationale: `12M vs. 3M spread (${
+    rationale: `1Y vs. 3M spread (${
       diffBps >= 0 ? '+' : ''
     }${diffBps} bps) is within ±8 bps; match hedge tenor to cashflow/rebalance cadence.`,
   };
+}
+
+/**
+ * Computes the trailing 12-month monthly hedge cost series (Jan 26 – Dec 26) across
+ * all 4 tenors (1M, 3M, 6M, 1Y) directly from each month's exact OIS & basis quotes,
+ * wiring the final month (Dec 26) live to the current curve so What-If edits show live.
+ */
+export function computeMonthlyHedgeTrend(
+  pair: FxPair,
+  liveCurve: TenorHedgePoint[]
+): PairMonthlyTrend {
+  const yearFractionByTenor: Record<FxTenor, number> = {
+    '1M': 1 / 12,
+    '3M': 0.25,
+    '6M': 0.5,
+    '1Y': 1.0,
+  };
+
+  const liveByTenor = new Map(liveCurve.map((pt) => [pt.tenor, pt]));
+  const lastIdx = FX_MONTHLY_OIS_HISTORY_2026.length - 1;
+
+  const points: MonthlyHedgeCostPoint[] = FX_MONTHLY_OIS_HISTORY_2026.map(
+    (snap, idx) => {
+      const isLiveCurrentMonth = idx === lastIdx;
+      const ratesByTenor = {} as Record<FxTenor, MonthlyTenorHedgeReading>;
+
+      for (const tenor of FX_TENORS) {
+        if (isLiveCurrentMonth) {
+          const livePt = liveByTenor.get(tenor);
+          if (livePt) {
+            ratesByTenor[tenor] = {
+              foreignOisPct: livePt.foreignRatePct,
+              soraOisPct: livePt.soraPct,
+              basisBps: livePt.basisBps,
+              exactReturnPct: livePt.exactReturnPct,
+            };
+            continue;
+          }
+        }
+
+        const q = snap.quotes[tenor];
+        const foreignOisPct = pair === 'USD/SGD' ? q.sofrOisPct : q.rbaOisPct;
+        const basisBps = pair === 'USD/SGD' ? q.usdSgdBasisBps : q.audSgdBasisBps;
+        const exactReturnPct = computeExactCipHedgeReturnPct(
+          q.soraOisPct,
+          foreignOisPct,
+          basisBps,
+          yearFractionByTenor[tenor]
+        );
+        ratesByTenor[tenor] = {
+          foreignOisPct,
+          soraOisPct: q.soraOisPct,
+          basisBps,
+          exactReturnPct,
+        };
+      }
+
+      return {
+        monthIso: snap.monthIso,
+        label: snap.label,
+        policyNote: snap.policyNote,
+        isLiveCurrentMonth,
+        ratesByTenor,
+      };
+    }
+  );
+
+  const statsByTenor = {} as Record<FxTenor, TenorTrendStats>;
+  for (const tenor of FX_TENORS) {
+    const series = points.map((p) => ({
+      label: p.label,
+      val: p.ratesByTenor[tenor].exactReturnPct,
+    }));
+    const latest = series[series.length - 1];
+    const prior = series[Math.max(0, series.length - 2)];
+    const first = series[0];
+
+    let minPt = series[0];
+    let maxPt = series[0];
+    let sum = 0;
+    for (const pt of series) {
+      sum += pt.val;
+      if (pt.val < minPt.val) minPt = pt;
+      if (pt.val > maxPt.val) maxPt = pt;
+    }
+
+    statsByTenor[tenor] = {
+      tenor,
+      latestPct: latest.val,
+      priorMonthPct: prior.val,
+      momChangeBps: Math.round((latest.val - prior.val) * 100),
+      change12mBps: Math.round((latest.val - first.val) * 100),
+      avg12mPct: sum / series.length,
+      min12mPct: minPt.val,
+      min12mLabel: minPt.label,
+      max12mPct: maxPt.val,
+      max12mLabel: maxPt.label,
+    };
+  }
+
+  return {
+    pair,
+    points,
+    statsByTenor,
+  };
+}
+
+/**
+ * Parses a JSON or CSV OIS curve snapshot payload for batch import into Pillar 4.
+ * Supports keys like `sofr-1m`, `sofr-1y`, `rba-3m`, `sora-6m`, `usd-basis-1y`, `aud-basis-1m`.
+ */
+export function parseImportedOisPayload(rawText: string): {
+  values: Record<string, number>;
+  error: string | null;
+} {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      values: {},
+      error: 'Paste a JSON object or CSV lines (e.g. sofr-1y,3.55).',
+    };
+  }
+
+  const parsed: Record<string, number> = {};
+
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      const source =
+        obj &&
+        typeof obj.ois === 'object' &&
+        obj.ois !== null &&
+        !Array.isArray(obj.ois)
+          ? (obj.ois as Record<string, unknown>)
+          : obj &&
+            typeof obj.indicators === 'object' &&
+            obj.indicators !== null &&
+            !Array.isArray(obj.indicators)
+          ? (obj.indicators as Record<string, unknown>)
+          : obj;
+
+      for (const [rawKey, rawVal] of Object.entries(source)) {
+        const key = rawKey.trim().toLowerCase() as OisInputKey;
+        const num = Number(rawVal);
+        if (key in OIS_INPUT_META && Number.isFinite(num)) {
+          parsed[key] = clampOisValue(key, num);
+        }
+      }
+    } catch {
+      return {
+        values: {},
+        error: 'Invalid JSON syntax. Check braces, quotes, and commas.',
+      };
+    }
+  } else {
+    const lines = trimmed.split(/\r?\n/);
+    for (const line of lines) {
+      const clean = line.trim();
+      if (!clean || clean.startsWith('#')) continue;
+      const [rawKey, rawVal] = clean.split(/[,:\t=]/).map((s) => s.trim());
+      const key = (rawKey ?? '').toLowerCase() as OisInputKey;
+      const num = Number(rawVal);
+      if (key in OIS_INPUT_META && Number.isFinite(num)) {
+        parsed[key] = clampOisValue(key, num);
+      }
+    }
+  }
+
+  if (Object.keys(parsed).length === 0) {
+    return {
+      values: {},
+      error:
+        'No recognized OIS keys found. Expected keys such as sofr-1m, sofr-3m, sofr-6m, sofr-1y, rba-1y, sora-1y, usd-basis-1y.',
+    };
+  }
+
+  return { values: parsed, error: null };
 }
 
 export function computeMasSneerOverlay(sneerBandPct: number): MasSneerSignal {
@@ -336,31 +642,61 @@ function toBreakdown(point: TenorHedgePoint): HedgeReturnBreakdown {
 export function computeFxHedgeState(
   fx: FxParameters,
   sg10yBenchmarkPct: number = BASELINE_ANCHORS.sg10y,
-  activeTenor: FxTenor = DEFAULT_FX_TENOR
+  activeTenor: FxTenor = DEFAULT_FX_TENOR,
+  oisCurveOverrides: Record<string, number> = {}
 ): FxModelOutput {
-  const usdSgdCurve = computePairCipCurve('USD/SGD', fx, BASELINE_ANCHORS.usdSgdSpot);
-  const audSgdCurve = computePairCipCurve('AUD/SGD', fx, BASELINE_ANCHORS.audSgdSpot);
+  const normalizedTenor = normalizeFxTenor(activeTenor);
+  const usdSgdCurve = computePairCipCurve(
+    'USD/SGD',
+    fx,
+    oisCurveOverrides,
+    BASELINE_ANCHORS.usdSgdSpot
+  );
+  const audSgdCurve = computePairCipCurve(
+    'AUD/SGD',
+    fx,
+    oisCurveOverrides,
+    BASELINE_ANCHORS.audSgdSpot
+  );
 
   const activeUsd =
-    usdSgdCurve.find((p) => p.tenor === activeTenor) ??
+    usdSgdCurve.find((p) => p.tenor === normalizedTenor) ??
     usdSgdCurve[usdSgdCurve.length - 1];
   const activeAud =
-    audSgdCurve.find((p) => p.tenor === activeTenor) ??
+    audSgdCurve.find((p) => p.tenor === normalizedTenor) ??
     audSgdCurve[audSgdCurve.length - 1];
+
+  const oisOverrideCount = Object.entries(oisCurveOverrides).filter(([k, val]) => {
+    const key = k as OisInputKey;
+    return (
+      key in OIS_INPUT_META &&
+      Number.isFinite(val) &&
+      Math.abs(clampOisValue(key, val) - OIS_INPUT_META[key].baseline) > 1e-6
+    );
+  }).length;
 
   return {
     activeTenor: activeUsd.tenor,
-    curveSlopeShockBps: fx.curveSlopeShockBps ?? 0,
     spotSofrPct: fx.sofr,
     spotRbaPct: fx.rba,
     spotSoraPct: fx.sora,
     spotBasisBps: fx.basisBps,
+    parallelShiftsBps: {
+      sofrBps: Math.round((fx.sofr - DEFAULT_FX.sofr) * 100),
+      rbaBps: Math.round((fx.rba - DEFAULT_FX.rba) * 100),
+      soraBps: Math.round((fx.sora - DEFAULT_FX.sora) * 100),
+      basisBps: Math.round(fx.basisBps - DEFAULT_FX.basisBps),
+    },
+    oisOverrideCount,
+    hasOisOverrides: oisOverrideCount > 0,
     usdSgd: toBreakdown(activeUsd),
     audSgd: toBreakdown(activeAud),
     usdSgdCurve,
     audSgdCurve,
     usdExecution: computeTenorExecutionSignal('USD/SGD', usdSgdCurve),
     audExecution: computeTenorExecutionSignal('AUD/SGD', audSgdCurve),
+    usdMonthlyTrend: computeMonthlyHedgeTrend('USD/SGD', usdSgdCurve),
+    audMonthlyTrend: computeMonthlyHedgeTrend('AUD/SGD', audSgdCurve),
     sneer: computeMasSneerOverlay(fx.sneerBandPct),
     sg10yBenchmarkPct,
   };

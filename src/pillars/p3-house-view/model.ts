@@ -7,14 +7,21 @@ import {
 } from '../../data/baselineDec2026';
 import {
   DEFAULT_HOUSE_VIEW_INDICATOR_VALUES,
-  DERIVED_IG_ALLIN_VAL_META,
+  DERIVED_PC_ILLIQ_PREM_META,
+  DERIVED_SG_REAL_YIELD_META,
   DERIVED_US_ERP_META,
   formatHouseViewIndicatorValue,
   HOUSE_VIEW_INDICATORS,
   type HouseViewFactorKey,
   type HouseViewIndicatorDef,
+  type HouseViewScale,
   type HouseViewUnit,
 } from '../../data/houseViewIndicatorsDec2026';
+import {
+  BASELINE_GROWTH_SCORE,
+  BASELINE_INFLATION_POLICY_SCORE,
+  BASELINE_LIQUIDITY_SCORE,
+} from '../p1-regime/model';
 import {
   BASELINE_CRISIS_SCORE,
   BASELINE_RORO_SCORE,
@@ -34,9 +41,15 @@ export const FACTOR_WEIGHTS = {
   momentum: 0.2,
 } as const;
 
-export const BASELINE_GROWTH_SCORE = 66;
-export const BASELINE_INFLATION_POLICY_SCORE = 38;
-export const BASELINE_LIQUIDITY_SCORE = 44;
+export const NEUTRAL_P1_SCORE = 50;
+export const NEUTRAL_STRESS_SCORE = 25;
+export const DEFAULT_SG_CORE_CPI_PCT = 1.9;
+
+export {
+  BASELINE_GROWTH_SCORE,
+  BASELINE_INFLATION_POLICY_SCORE,
+  BASELINE_LIQUIDITY_SCORE,
+};
 
 export interface AssetOverride {
   tacticalOverride: number | null;
@@ -57,6 +70,7 @@ export interface ComputedHouseViewIndicator {
   unit: HouseViewUnit;
   decimals: number;
   signed?: boolean;
+  scale?: HouseViewScale;
   /** Raw editable input value (or derived metric value if readOnly) */
   value: number;
   baselineValue: number;
@@ -84,9 +98,11 @@ export interface MacroDriverAttribution {
   channel: string;
   sourcePillar: 'Pillar 1' | 'Pillar 2A';
   currentScore: number;
+  /** Neutral anchor score (50 for Pillar 1 channels, 25 for Pillar 2A Systemic Stress) */
   baselineScore: number;
   beta: number;
   contribution: number;
+  /** True when live score differs from Dec 5 baseline reading (What-If highlight) */
   isShifted: boolean;
 }
 
@@ -130,24 +146,40 @@ export interface HouseViewComputedRow {
   scenarioMetric: AssetScenarioMetric | null;
 }
 
+export interface ActiveTiltSummary {
+  owCount: number;
+  uwCount: number;
+  neutralCount: number;
+  owDots: number;
+  uwDots: number;
+  netTiltDots: number;
+  statusLabel: string;
+  tone: 'emerald' | 'amber' | 'blue';
+}
+
 export function clampFactor(val: number): number {
   if (!Number.isFinite(val)) return 0;
   return Math.max(-2, Math.min(2, Number(val.toFixed(2))));
 }
 
 /**
- * Polarity-adjusted Z-score on [-2.0, +2.0], mapping directly onto Pillar 3's factor scale.
+ * Polarity-adjusted Z-score on [-2.0, +2.0], supporting linear and log-normal scaling.
  */
 export function computeHouseViewIndicatorZ(
   evaluatedValue: number,
   mean10Y: number,
   std10Y: number,
-  polarity: 1 | -1
+  polarity: 1 | -1,
+  scale: HouseViewScale = 'linear'
 ): { rawZ: number; clampedZ: number } {
   if (!Number.isFinite(evaluatedValue) || !Number.isFinite(std10Y) || std10Y <= 0) {
     return { rawZ: 0, clampedZ: 0 };
   }
-  const rawZ = polarity * ((evaluatedValue - mean10Y) / std10Y);
+  const rawZ =
+    scale === 'log'
+      ? polarity *
+        (Math.log(Math.max(1e-4, evaluatedValue) / Math.max(1e-4, mean10Y)) / std10Y)
+      : polarity * ((evaluatedValue - mean10Y) / std10Y);
   const clampedZ = Math.max(-2, Math.min(2, rawZ));
   return {
     rawZ: Number(rawZ.toFixed(4)),
@@ -190,6 +222,56 @@ export function mapScoreToFiveDot(score: number): number {
   return 4;
 }
 
+/**
+ * Computes portfolio-level Active-Tilt Balance across all asset sleeves using effectiveStance (0–4, neutral = 2).
+ */
+export function computeActiveTiltSummary(
+  rows: HouseViewComputedRow[]
+): ActiveTiltSummary {
+  let owCount = 0;
+  let uwCount = 0;
+  let neutralCount = 0;
+  let owDots = 0;
+  let uwDots = 0;
+
+  for (const row of rows) {
+    if (row.effectiveStance > 2) {
+      owCount += 1;
+      owDots += row.effectiveStance - 2;
+    } else if (row.effectiveStance < 2) {
+      uwCount += 1;
+      uwDots += 2 - row.effectiveStance;
+    } else {
+      neutralCount += 1;
+    }
+  }
+
+  const netTiltDots = owDots - uwDots;
+  let statusLabel: string;
+  let tone: ActiveTiltSummary['tone'];
+  if (Math.abs(netTiltDots) <= 1) {
+    statusLabel = 'Balanced / Self-Funded';
+    tone = 'emerald';
+  } else if (netTiltDots >= 2) {
+    statusLabel = `Net +${netTiltDots} OW (Fund from Cash)`;
+    tone = 'amber';
+  } else {
+    statusLabel = `Net ${netTiltDots} UW (Defensive / Cash Build)`;
+    tone = 'blue';
+  }
+
+  return {
+    owCount,
+    uwCount,
+    neutralCount,
+    owDots,
+    uwDots,
+    netTiltDots,
+    statusLabel,
+    tone,
+  };
+}
+
 const DEFAULT_FX_STATE = computeFxHedgeState(DEFAULT_FX);
 
 function getResolvedIndicatorValue(
@@ -198,7 +280,8 @@ function getResolvedIndicatorValue(
   defsById: Map<string, HouseViewIndicatorDef>
 ): number {
   const def = defsById.get(indicatorId);
-  const fallback = def?.currentValue ?? DEFAULT_HOUSE_VIEW_INDICATOR_VALUES[indicatorId] ?? 0;
+  const fallback =
+    def?.currentValue ?? DEFAULT_HOUSE_VIEW_INDICATOR_VALUES[indicatorId] ?? 0;
   const raw = overrides[indicatorId];
   if (!Number.isFinite(raw)) return fallback;
   if (!def) return raw;
@@ -214,6 +297,7 @@ function evaluateAssetFactorIndicators(params: {
   fxState: FxModelOutput;
   sg10yYield: number;
   us10yYield: number;
+  sgCoreCpiPct: number;
 }): {
   weightedScore: number;
   indicators: ComputedHouseViewIndicator[];
@@ -228,6 +312,7 @@ function evaluateAssetFactorIndicators(params: {
     fxState,
     sg10yYield,
     us10yYield,
+    sgCoreCpiPct,
   } = params;
 
   const assetFactorDefs = defs.filter(
@@ -269,11 +354,13 @@ function evaluateAssetFactorIndicators(params: {
       liveBadgeText = `Spread vs SG 10Y: ${evaluatedValue >= 0 ? '+' : ''}${evaluatedValue} bps`;
     }
 
+    const scale: HouseViewScale = def.scale ?? 'linear';
     const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
       evaluatedValue,
       def.mean10Y,
       def.std10Y,
-      def.polarity
+      def.polarity,
+      scale
     );
     const weightedContribution = Number((def.weight * clampedZ).toFixed(4));
     weightedSum += weightedContribution;
@@ -294,6 +381,7 @@ function evaluateAssetFactorIndicators(params: {
       unit: def.unit,
       decimals: def.decimals,
       signed: def.signed,
+      scale,
       value,
       baselineValue: def.currentValue,
       evaluatedValue,
@@ -328,7 +416,7 @@ function evaluateAssetFactorIndicators(params: {
     };
   });
 
-  // Companion derived indicator: US Equity Risk Premium (30% of eq-us Valuation)
+  // Companion derived indicator 1: US Equity Risk Premium (30% of eq-us Valuation)
   if (asset.id === 'eq-us' && factor === 'valuation') {
     const usFwdPe = getResolvedIndicatorValue('us-fwd-pe', overrides, defsById);
     const erpBps = usFwdPe > 0 ? Math.round((100 / usFwdPe - us10yYield) * 100) : 0;
@@ -358,6 +446,7 @@ function evaluateAssetFactorIndicators(params: {
       unit: 'bps',
       decimals: 0,
       signed: true,
+      scale: 'linear',
       value: erpBps,
       baselineValue: baseErpBps,
       evaluatedValue: erpBps,
@@ -383,53 +472,120 @@ function evaluateAssetFactorIndicators(params: {
     });
   }
 
-  // Companion derived indicator: IG All-In Yield Valuation (Option A Split V — 70% Yield / 30% OAS)
-  if (asset.id === 'cr-ig' && factor === 'valuation') {
-    const igYield = getResolvedIndicatorValue('ig-yield', overrides, defsById);
-    const baseIgYield = defsById.get('ig-yield')?.currentValue ?? 5.92;
+  // Companion derived indicator 2: SG 10Y Real Yield (100% of fi-sg Valuation: SG 10Y - P1 Core CPI)
+  if (asset.id === 'fi-sg' && factor === 'valuation') {
+    const sgRealYield = Number((sg10yYield - sgCoreCpiPct).toFixed(2));
+    const baseSg10y = defsById.get('sg10y-yield')?.currentValue ?? 2.23;
+    const baseSgRealYield = Number((baseSg10y - DEFAULT_SG_CORE_CPI_PCT).toFixed(2));
     const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
-      igYield,
-      DERIVED_IG_ALLIN_VAL_META.mean10Y,
-      DERIVED_IG_ALLIN_VAL_META.std10Y,
-      DERIVED_IG_ALLIN_VAL_META.polarity
+      sgRealYield,
+      DERIVED_SG_REAL_YIELD_META.mean10Y,
+      DERIVED_SG_REAL_YIELD_META.std10Y,
+      DERIVED_SG_REAL_YIELD_META.polarity
     );
     const weightedContribution = Number(
-      (DERIVED_IG_ALLIN_VAL_META.weight * clampedZ).toFixed(4)
+      (DERIVED_SG_REAL_YIELD_META.weight * clampedZ).toFixed(4)
     );
     weightedSum += weightedContribution;
 
-    computed.unshift({
-      id: DERIVED_IG_ALLIN_VAL_META.id,
+    computed.push({
+      id: DERIVED_SG_REAL_YIELD_META.id,
       assetId: asset.id,
       factor,
       def: null,
-      name: DERIVED_IG_ALLIN_VAL_META.name,
-      shortName: 'IG All-In Yld',
-      channel: DERIVED_IG_ALLIN_VAL_META.channel,
-      region: 'US',
+      name: DERIVED_SG_REAL_YIELD_META.name,
+      shortName: 'SG 10Y Real',
+      channel: DERIVED_SG_REAL_YIELD_META.channel,
+      region: 'SG',
       unit: '%',
       decimals: 2,
-      value: igYield,
-      baselineValue: baseIgYield,
-      evaluatedValue: igYield,
-      formattedValue: formatHouseViewIndicatorValue(igYield, '%', 2),
-      formattedEvaluatedValue: formatHouseViewIndicatorValue(igYield, '%', 2),
+      signed: true,
+      scale: 'linear',
+      value: sgRealYield,
+      baselineValue: baseSgRealYield,
+      evaluatedValue: sgRealYield,
+      formattedValue: formatHouseViewIndicatorValue(sgRealYield, '%', 2, true),
+      formattedEvaluatedValue: formatHouseViewIndicatorValue(sgRealYield, '%', 2, true),
       formattedMean10Y: formatHouseViewIndicatorValue(
-        DERIVED_IG_ALLIN_VAL_META.mean10Y,
+        DERIVED_SG_REAL_YIELD_META.mean10Y,
         '%',
-        2
+        2,
+        true
       ),
-      std10Y: DERIVED_IG_ALLIN_VAL_META.std10Y,
-      polarity: DERIVED_IG_ALLIN_VAL_META.polarity,
-      weight: DERIVED_IG_ALLIN_VAL_META.weight,
+      std10Y: DERIVED_SG_REAL_YIELD_META.std10Y,
+      polarity: DERIVED_SG_REAL_YIELD_META.polarity,
+      weight: DERIVED_SG_REAL_YIELD_META.weight,
       rawZ,
       clampedZ,
       weightedContribution,
-      isOverridden: Math.abs(igYield - baseIgYield) > 1e-6,
+      isOverridden: Math.abs(sgRealYield - baseSgRealYield) > 1e-6,
       readOnly: true,
-      liveBadgeText: `Synced IG Yield: ${igYield.toFixed(2)}%`,
-      source: DERIVED_IG_ALLIN_VAL_META.source,
-      seriesCode: DERIVED_IG_ALLIN_VAL_META.seriesCode,
+      liveBadgeText: 'Derived: SG 10Y − P1 Core CPI',
+      source: DERIVED_SG_REAL_YIELD_META.source,
+      seriesCode: DERIVED_SG_REAL_YIELD_META.seriesCode,
+    });
+  }
+
+  // Companion derived indicator 3: Private Credit Illiquidity Premium (100% of pc-sdl Valuation: DL Spread - HY OAS)
+  if (asset.id === 'pc-sdl' && factor === 'valuation') {
+    const pcSpreadSofr = getResolvedIndicatorValue('pc-spread-sofr', overrides, defsById);
+    const hyOas = getResolvedIndicatorValue('hy-oas', overrides, defsById);
+    const illiqPremBps = Math.round(pcSpreadSofr - hyOas);
+    const baseSpread = defsById.get('pc-spread-sofr')?.currentValue ?? 500;
+    const baseHyOas = defsById.get('hy-oas')?.currentValue ?? 368;
+    const baseIlliqPremBps = Math.round(baseSpread - baseHyOas);
+
+    const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
+      illiqPremBps,
+      DERIVED_PC_ILLIQ_PREM_META.mean10Y,
+      DERIVED_PC_ILLIQ_PREM_META.std10Y,
+      DERIVED_PC_ILLIQ_PREM_META.polarity
+    );
+    const weightedContribution = Number(
+      (DERIVED_PC_ILLIQ_PREM_META.weight * clampedZ).toFixed(4)
+    );
+    weightedSum += weightedContribution;
+
+    computed.push({
+      id: DERIVED_PC_ILLIQ_PREM_META.id,
+      assetId: asset.id,
+      factor,
+      def: null,
+      name: DERIVED_PC_ILLIQ_PREM_META.name,
+      shortName: 'Illiq. Prem.',
+      channel: DERIVED_PC_ILLIQ_PREM_META.channel,
+      region: 'US',
+      unit: 'bps',
+      decimals: 0,
+      signed: true,
+      scale: 'linear',
+      value: illiqPremBps,
+      baselineValue: baseIlliqPremBps,
+      evaluatedValue: illiqPremBps,
+      formattedValue: formatHouseViewIndicatorValue(illiqPremBps, 'bps', 0, true),
+      formattedEvaluatedValue: formatHouseViewIndicatorValue(
+        illiqPremBps,
+        'bps',
+        0,
+        true
+      ),
+      formattedMean10Y: formatHouseViewIndicatorValue(
+        DERIVED_PC_ILLIQ_PREM_META.mean10Y,
+        'bps',
+        0,
+        true
+      ),
+      std10Y: DERIVED_PC_ILLIQ_PREM_META.std10Y,
+      polarity: DERIVED_PC_ILLIQ_PREM_META.polarity,
+      weight: DERIVED_PC_ILLIQ_PREM_META.weight,
+      rawZ,
+      clampedZ,
+      weightedContribution,
+      isOverridden: Math.abs(illiqPremBps - baseIlliqPremBps) >= 1,
+      readOnly: true,
+      liveBadgeText: 'Derived: Spread − HY OAS',
+      source: DERIVED_PC_ILLIQ_PREM_META.source,
+      seriesCode: DERIVED_PC_ILLIQ_PREM_META.seriesCode,
     });
   }
 
@@ -461,10 +617,10 @@ function buildDynamicMetricLabel(
     case 'eq-asia': {
       const pe = val('asia-fwd-pe');
       const eps = val('asia-ntm-eps');
-      const trend = val('asia-apxj-200d');
+      const rev = val('asia-eps-rev');
       return {
         label: `Fwd P/E ${pe.toFixed(1)}x • NTM EPS ${eps >= 0 ? '+' : ''}${eps.toFixed(1)}%`,
-        subnote: `200D Trend ${trend >= 0 ? '+' : ''}${trend.toFixed(1)}%`,
+        subnote: `3M Rev ${rev >= 0 ? '+' : ''}${rev.toFixed(1)}%`,
       };
     }
     case 'eq-china': {
@@ -522,6 +678,7 @@ export function computeAssetFactorBreakdowns(params: {
   liquidityRealRatesScore?: number;
   crisisScore: number;
   roroScore?: number;
+  sgCoreCpiPct?: number;
   fxState: FxModelOutput;
   houseViewIndicatorOverrides?: Record<string, number>;
   indicatorDefs?: HouseViewIndicatorDef[];
@@ -540,6 +697,7 @@ export function computeAssetFactorBreakdowns(params: {
     liquidityRealRatesScore = BASELINE_LIQUIDITY_SCORE,
     crisisScore,
     roroScore = BASELINE_RORO_SCORE,
+    sgCoreCpiPct = DEFAULT_SG_CORE_CPI_PCT,
     fxState,
     houseViewIndicatorOverrides = {},
     indicatorDefs = HOUSE_VIEW_INDICATORS,
@@ -562,24 +720,18 @@ export function computeAssetFactorBreakdowns(params: {
       ? { ...fxState, sg10yBenchmarkPct: sg10yYield }
       : fxState;
 
-  // 1. Macro & Regime (M) — 4 live upstream channels (P1 Growth, Inflation/Policy, Liquidity + P2A Stress)
+  // 1. Macro & Regime (M) — Pure neutral-centered derivation from Pillar 1 (vs. 50) & Pillar 2A Stress (vs. 25)
   const growthContrib = Number(
-    (asset.growthBeta * ((macroGrowthScore - BASELINE_GROWTH_SCORE) / 30)).toFixed(3)
+    (asset.growthBeta * ((macroGrowthScore - NEUTRAL_P1_SCORE) / 25)).toFixed(3)
   );
   const inflationContrib = Number(
-    (
-      asset.inflationBeta *
-      ((inflationPolicyScore - BASELINE_INFLATION_POLICY_SCORE) / 30)
-    ).toFixed(3)
+    (asset.inflationBeta * ((inflationPolicyScore - NEUTRAL_P1_SCORE) / 25)).toFixed(3)
   );
   const liquidityContrib = Number(
-    (
-      asset.liquidityBeta *
-      ((liquidityRealRatesScore - BASELINE_LIQUIDITY_SCORE) / 30)
-    ).toFixed(3)
+    (asset.liquidityBeta * ((liquidityRealRatesScore - NEUTRAL_P1_SCORE) / 25)).toFixed(3)
   );
   const crisisContrib = Number(
-    (asset.crisisBeta * ((crisisScore - BASELINE_CRISIS_SCORE) / 30)).toFixed(3)
+    (asset.crisisBeta * ((crisisScore - NEUTRAL_STRESS_SCORE) / 25)).toFixed(3)
   );
 
   const macroDrivers: MacroDriverAttribution[] = [
@@ -589,7 +741,7 @@ export function computeAssetFactorBreakdowns(params: {
       channel: 'Growth',
       sourcePillar: 'Pillar 1',
       currentScore: macroGrowthScore,
-      baselineScore: BASELINE_GROWTH_SCORE,
+      baselineScore: NEUTRAL_P1_SCORE,
       beta: asset.growthBeta,
       contribution: growthContrib,
       isShifted: Math.abs(macroGrowthScore - BASELINE_GROWTH_SCORE) >= 1,
@@ -600,7 +752,7 @@ export function computeAssetFactorBreakdowns(params: {
       channel: 'Infl./Policy',
       sourcePillar: 'Pillar 1',
       currentScore: inflationPolicyScore,
-      baselineScore: BASELINE_INFLATION_POLICY_SCORE,
+      baselineScore: NEUTRAL_P1_SCORE,
       beta: asset.inflationBeta,
       contribution: inflationContrib,
       isShifted: Math.abs(inflationPolicyScore - BASELINE_INFLATION_POLICY_SCORE) >= 1,
@@ -611,7 +763,7 @@ export function computeAssetFactorBreakdowns(params: {
       channel: 'Liquidity',
       sourcePillar: 'Pillar 1',
       currentScore: liquidityRealRatesScore,
-      baselineScore: BASELINE_LIQUIDITY_SCORE,
+      baselineScore: NEUTRAL_P1_SCORE,
       beta: asset.liquidityBeta,
       contribution: liquidityContrib,
       isShifted: Math.abs(liquidityRealRatesScore - BASELINE_LIQUIDITY_SCORE) >= 1,
@@ -622,7 +774,7 @@ export function computeAssetFactorBreakdowns(params: {
       channel: 'Sys. Stress',
       sourcePillar: 'Pillar 2A',
       currentScore: crisisScore,
-      baselineScore: BASELINE_CRISIS_SCORE,
+      baselineScore: NEUTRAL_STRESS_SCORE,
       beta: asset.crisisBeta,
       contribution: crisisContrib,
       isShifted: Math.abs(crisisScore - BASELINE_CRISIS_SCORE) >= 1,
@@ -630,11 +782,7 @@ export function computeAssetFactorBreakdowns(params: {
   ];
 
   const macroScore = clampFactor(
-    asset.baseFactors.macro +
-      growthContrib +
-      inflationContrib +
-      liquidityContrib +
-      crisisContrib
+    growthContrib + inflationContrib + liquidityContrib + crisisContrib
   );
 
   // 2. Fundamentals / Carry / Earnings (F)
@@ -647,9 +795,10 @@ export function computeAssetFactorBreakdowns(params: {
     fxState: effectiveFxState,
     sg10yYield,
     us10yYield,
+    sgCoreCpiPct,
   });
 
-  // 3. Valuation vs. 10Y (V)
+  // 3. Valuation vs. History (V)
   const vEval = evaluateAssetFactorIndicators({
     asset,
     factor: 'valuation',
@@ -659,6 +808,7 @@ export function computeAssetFactorBreakdowns(params: {
     fxState: effectiveFxState,
     sg10yYield,
     us10yYield,
+    sgCoreCpiPct,
   });
 
   // 4. Trend & Momentum (T) = Bottom-up asset trend indicators + live Pillar 2B RORO overlay
@@ -671,6 +821,7 @@ export function computeAssetFactorBreakdowns(params: {
     fxState: effectiveFxState,
     sg10yYield,
     us10yYield,
+    sgCoreCpiPct,
   });
   const roroSensitivity = -asset.crisisBeta;
   const roroShift = Number(
@@ -766,7 +917,8 @@ export function computeDynamicFactors(
   roroScore: number = BASELINE_RORO_SCORE,
   inflationPolicyScore: number = BASELINE_INFLATION_POLICY_SCORE,
   liquidityRealRatesScore: number = BASELINE_LIQUIDITY_SCORE,
-  houseViewIndicatorOverrides: Record<string, number> = {}
+  houseViewIndicatorOverrides: Record<string, number> = {},
+  sgCoreCpiPct: number = DEFAULT_SG_CORE_CPI_PCT
 ): FourFactorScores {
   return computeAssetFactorBreakdowns({
     asset,
@@ -775,6 +927,7 @@ export function computeDynamicFactors(
     liquidityRealRatesScore,
     crisisScore,
     roroScore,
+    sgCoreCpiPct,
     fxState,
     houseViewIndicatorOverrides,
   }).factors;
@@ -788,6 +941,7 @@ export function computeHouseViewRows(params: {
   liquidityRealRatesScore?: number;
   crisisScore: number;
   roroScore?: number;
+  sgCoreCpiPct?: number;
   fxState: FxModelOutput;
   scenarioMetrics: Record<string, AssetScenarioMetric>;
   houseViewIndicatorOverrides?: Record<string, number>;
@@ -800,6 +954,7 @@ export function computeHouseViewRows(params: {
     liquidityRealRatesScore = BASELINE_LIQUIDITY_SCORE,
     crisisScore,
     roroScore = BASELINE_RORO_SCORE,
+    sgCoreCpiPct = DEFAULT_SG_CORE_CPI_PCT,
     fxState,
     scenarioMetrics,
     houseViewIndicatorOverrides = {},
@@ -818,6 +973,7 @@ export function computeHouseViewRows(params: {
       liquidityRealRatesScore,
       crisisScore,
       roroScore,
+      sgCoreCpiPct,
       fxState: effectiveFxState,
       houseViewIndicatorOverrides,
     });

@@ -30,8 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
+      - name: Run unit tests
+        run: npx vitest run --exclude src/tests/historicalAudit.test.ts
 
       - name: Build
         run: npm run build

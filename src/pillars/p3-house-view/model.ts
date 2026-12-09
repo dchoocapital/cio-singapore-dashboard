@@ -340,15 +340,23 @@ function evaluateAssetFactorIndicators(params: {
         evaluatedValue
       )} bps vs SG`;
     } else if (def.transform === 'floating-sgd-hedged-pickup') {
-      const floatingLocalYield = fxState.spotSofrPct + value / 100;
+      const baseSofr =
+        fxState.pcSdlRateMode === 'fixed'
+          ? 4.51
+          : fxState.activeFloatingSofrPct;
+      const floatingLocalYield = baseSofr + value / 100;
       const calc = computeAssetHedgedYield(floatingLocalYield, asset.ccy, fxState);
       evaluatedValue = calc ? calc.pickupVsSg10yBps : 0;
-      liveBadgeText = `Floating ${floatingLocalYield.toFixed(2)}% → ${
+      liveBadgeText = `${
+        fxState.pcSdlRateMode === 'fixed' ? 'Fixed' : `Float ${fxState.activeTenor}`
+      } ${floatingLocalYield.toFixed(2)}% → ${
         evaluatedValue >= 0 ? '+' : ''
       }${Math.round(evaluatedValue)} bps vs SG`;
     } else if (def.transform === 'sg-curve-roll') {
-      evaluatedValue = Math.round((value - fxState.spotSoraPct) * 100);
-      liveBadgeText = `Live vs P4 SORA: ${evaluatedValue >= 0 ? '+' : ''}${evaluatedValue} bps`;
+      evaluatedValue = Math.round((value - fxState.usdSgd.soraPct) * 100);
+      liveBadgeText = `Live vs 04 ${fxState.activeTenor} SORA: ${
+        evaluatedValue >= 0 ? '+' : ''
+      }${evaluatedValue} bps`;
     } else if (def.transform === 'sg-div-spread') {
       evaluatedValue = Math.round((value - sg10yYield) * 100);
       liveBadgeText = `Spread vs SG 10Y: ${evaluatedValue >= 0 ? '+' : ''}${evaluatedValue} bps`;

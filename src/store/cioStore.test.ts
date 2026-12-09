@@ -53,7 +53,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(baseIg.hedgedYield!.beatsSg10y).toBe(true);
     expect(baseIg.hedgedYield!.pickupVsSg10yBps).toBeGreaterThan(70);
 
-    // Raise Pillar 4B SOFR OIS by +157 bps above live curve (spot SOFR 3.93% -> 5.50%): updates Carry Watch + P3/P4 multiplicative hedged yields without triggering Systemic Crisis
+    // Raise Pillar 4B SOFR OIS by +157 bps above live curve: updates Carry Watch + P3/P4 multiplicative hedged yields without triggering Systemic Crisis
     useCioStore.getState().importOisQuotes({
       'sofr-1m': 5.76,
       'sofr-3m': 5.85,
@@ -61,7 +61,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
       'sofr-1y': 6.08,
     });
     const updated = deriveCioModels(useCioStore.getState());
-    expect(updated.fxState.spotSofrPct).toBeCloseTo(5.5, 2);
+    expect(updated.fxState.spotSofrPct).toBeCloseTo(5.76, 2);
     // (1 + 0.0177 - 0.0013) / (1 + 0.0608) - 1 = -4.1855%
     expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1855, 3);
     expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.19%');
@@ -76,9 +76,9 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
 
-    // Pillar 3 floating Senior Direct Lending local yield responds live to 4B 1M SOFR
+    // Pillar 3 floating Senior Direct Lending local yield responds live to tenor-matched 4B 1Y SOFR (6.08% + 500 bps)
     const updatedPc = updated.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(updatedPc.effectiveLocalYield).toBeCloseTo(10.5, 2);
+    expect(updatedPc.effectiveLocalYield).toBeCloseTo(11.08, 2);
 
     // Pillar 4 chart rows match Pillar 3
     const chartIg = updated.hedgedYieldRows.find((r) => r.assetId === 'cr-ig')!;
@@ -98,10 +98,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     useCioStore.getState().resetFx();
     useCioStore.getState().importOisQuotes(buildQuickCurveShockOverrides('fed-cut-50'));
     const afterFedCut = deriveCioModels(useCioStore.getState());
-    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.43, 2);
-    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.15, 2);
+    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.69, 2);
+    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.34, 2);
     const fedCutPc = afterFedCut.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(8.43, 2);
+    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(9.01, 2); // 1Y SOFR 4.01% + 500 bps
     const p1Sora = afterFedCut.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
@@ -226,7 +226,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
     expect(md).toContain('Snapshot As Of: Dec 5, 2026');
-    expect(md).toContain('Ref SOFR 5.50%');
+    expect(md).toContain('Ref SOFR 5.76%');
     expect(md).toContain('-4.19% p.a.');
     expect(md).not.toContain('MAS S$NEER');
     expect(md).toContain('**Downside Risk (75%)');
@@ -306,7 +306,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const store = useCioStore.getState();
     const baseDerived = deriveCioModels(store);
     expect(baseDerived.fxState.activeTenor).toBe('1Y');
-    expect(baseDerived.fxState.usdExecution.recommendation).toBe('Tenor Neutral');
+    expect(baseDerived.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(baseDerived.fxState.audExecution.recommendation).toBe('Lock 1Y Forward');
     expect(baseDerived.fxState.usdMonthlyTrend.points).toHaveLength(12);
 

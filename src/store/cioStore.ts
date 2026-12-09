@@ -56,9 +56,15 @@ import {
 } from '../pillars/p3-house-view/model';
 import {
   buildHedgedYieldRows,
+  buildParallelCurveShiftOverrides,
+  buildQuickCurveShockOverrides,
   computeFxHedgeState,
+  MAS_SORA_PASS_THROUGH,
   type FxModelOutput,
+  type FxPair,
   type HedgedYieldRow,
+  type PcSdlRateMode,
+  type QuickCurveShockId,
 } from '../pillars/p4-fx-hedge/model';
 import {
   computeScenarioMetrics,
@@ -128,6 +134,10 @@ export interface CioStoreState {
   fx: FxParameters;
   oisCurveOverrides: Record<string, number>;
   activeTenor: FxTenor;
+  pcSdlRateMode: PcSdlRateMode;
+  masPassThroughEnabled: boolean;
+  selectedFxPair: FxPair;
+  activeQuickShockId: QuickCurveShockId | null;
   showLinearBreakdown: boolean;
   scenarios: ScenarioProbabilities;
   assetOverrides: Record<string, AssetOverride>;
@@ -155,10 +165,21 @@ export interface CioStoreState {
   resetRiskGauge: () => void;
 
   setFxParam: (key: keyof FxParameters, value: number) => void;
+  setSneerBandPct: (value: number) => void;
   setFxTenor: (tenor: FxTenor) => void;
+  setPcSdlRateMode: (mode: PcSdlRateMode) => void;
+  toggleMasPassThrough: () => void;
+  setSelectedFxPair: (pair: FxPair) => void;
   setOisQuote: (key: OisInputKey, value: number) => void;
   resetOisQuote: (key: OisInputKey) => void;
   importOisQuotes: (values: Record<string, number>) => void;
+  applyQuickCurveShock: (presetId: QuickCurveShockId) => void;
+  applyParallelFxShift: (params: {
+    sofrDeltaPct?: number;
+    rbaDeltaPct?: number;
+    soraDeltaPct?: number;
+    usdBasisDeltaBps?: number;
+  }) => void;
   toggleLinearBreakdown: () => void;
   resetFx: () => void;
 
@@ -220,19 +241,25 @@ export function deriveCioModels(input: {
   fx: FxParameters;
   oisCurveOverrides?: Record<string, number>;
   activeTenor?: FxTenor | string;
+  pcSdlRateMode?: PcSdlRateMode;
   scenarios: ScenarioProbabilities;
   assetOverrides: Record<string, AssetOverride>;
 }): DerivedCioState {
   const regime = computeRegimeFromIndicators(input.regimeIndicatorOverrides ?? {});
   const houseViewOverrides = input.houseViewIndicatorOverrides ?? {};
-  const effectiveSg10y = Number.isFinite(houseViewOverrides['sg10y-yield'])
-    ? houseViewOverrides['sg10y-yield']
+  const sg10yDef = HOUSE_VIEW_INDICATORS.find((d) => d.id === 'sg10y-yield');
+  const rawSg10y = houseViewOverrides['sg10y-yield'];
+  const effectiveSg10y = Number.isFinite(rawSg10y)
+    ? sg10yDef
+      ? Math.min(sg10yDef.max, Math.max(sg10yDef.min, rawSg10y))
+      : rawSg10y
     : BASELINE_ANCHORS.sg10y;
   const fxState = computeFxHedgeState(
     input.fx,
     effectiveSg10y,
     normalizeFxTenor(input.activeTenor),
-    input.oisCurveOverrides ?? {}
+    input.oisCurveOverrides ?? {},
+    input.pcSdlRateMode ?? 'floating'
   );
   const p2FxContext = {
     usdSgdHedgeReturnPct: fxState.usdSgd.exactReturnPct,
@@ -330,6 +357,10 @@ export const useCioStore = create<CioStoreState>()(
       fx: { ...DEFAULT_FX },
       oisCurveOverrides: {},
       activeTenor: DEFAULT_FX_TENOR,
+      pcSdlRateMode: 'floating',
+      masPassThroughEnabled: false,
+      selectedFxPair: 'USD/SGD',
+      activeQuickShockId: null,
       showLinearBreakdown: false,
       scenarios: { ...DEFAULT_SCENARIO_PROBS },
       assetOverrides: buildDefaultOverrides(),
@@ -465,11 +496,37 @@ export const useCioStore = create<CioStoreState>()(
         }),
 
       setFxParam: (key, value) =>
-        set((state) => ({
-          fx: { ...state.fx, [key]: value },
-        })),
+        set((state) => {
+          if (!Number.isFinite(value)) return state;
+          const clamped =
+            key === 'sneerBandPct'
+              ? Math.max(-2.0, Math.min(2.0, value))
+              : key === 'basisBps'
+              ? Math.max(-150, Math.min(100, Math.round(value)))
+              : Math.max(0, Math.min(12, value));
+          return {
+            fx: { ...state.fx, [key]: clamped },
+            activeQuickShockId: null,
+          };
+        }),
+
+      setSneerBandPct: (value) =>
+        set((state) => {
+          if (!Number.isFinite(value)) return state;
+          const clamped = Number(Math.max(-2.0, Math.min(2.0, value)).toFixed(2));
+          return {
+            fx: { ...state.fx, sneerBandPct: clamped },
+          };
+        }),
 
       setFxTenor: (activeTenor) => set({ activeTenor: normalizeFxTenor(activeTenor) }),
+
+      setPcSdlRateMode: (pcSdlRateMode) => set({ pcSdlRateMode }),
+
+      toggleMasPassThrough: () =>
+        set((state) => ({ masPassThroughEnabled: !state.masPassThroughEnabled })),
+
+      setSelectedFxPair: (selectedFxPair) => set({ selectedFxPair }),
 
       setOisQuote: (key, value) =>
         set((state) => {
@@ -482,14 +539,36 @@ export const useCioStore = create<CioStoreState>()(
           } else {
             next[key] = clamped;
           }
-          return { oisCurveOverrides: next };
+
+          // Optional MAS BBC empirical 0.55x SORA pass-through when editing SOFR OIS
+          if (state.masPassThroughEnabled && meta.field === 'sofr') {
+            const soraKey = `sora-${meta.tenor.toLowerCase()}` as OisInputKey;
+            const soraMeta = OIS_INPUT_META[soraKey];
+            if (soraMeta) {
+              const deltaSofr = clamped - meta.baseline;
+              const nextSora = Math.min(
+                soraMeta.max,
+                Math.max(
+                  soraMeta.min,
+                  Number((soraMeta.baseline + deltaSofr * MAS_SORA_PASS_THROUGH).toFixed(2))
+                )
+              );
+              if (Math.abs(nextSora - soraMeta.baseline) <= 1e-6) {
+                delete next[soraKey];
+              } else {
+                next[soraKey] = nextSora;
+              }
+            }
+          }
+
+          return { oisCurveOverrides: next, activeQuickShockId: null };
         }),
 
       resetOisQuote: (key) =>
         set((state) => {
           const next = { ...state.oisCurveOverrides };
           delete next[key];
-          return { oisCurveOverrides: next };
+          return { oisCurveOverrides: next, activeQuickShockId: null };
         }),
 
       importOisQuotes: (values) =>
@@ -511,11 +590,47 @@ export const useCioStore = create<CioStoreState>()(
           }
           return {
             oisCurveOverrides: next,
+            activeQuickShockId: null,
             toastMessage:
               applied > 0
                 ? `Imported ${applied} OIS curve quote${applied > 1 ? 's' : ''} into 04 FX Hedge`
                 : state.toastMessage,
           };
+        }),
+
+      applyQuickCurveShock: (presetId) =>
+        set((state) => {
+          if (state.activeQuickShockId === presetId) {
+            return {
+              oisCurveOverrides: {},
+              activeQuickShockId: null,
+              toastMessage: 'Cleared curve shock — restored Dec 5 OIS curve',
+            };
+          }
+          const values = buildQuickCurveShockOverrides(presetId);
+          return {
+            oisCurveOverrides: values,
+            activeQuickShockId: presetId,
+            selectedFxPair: presetId === 'rba-cut-50' ? 'AUD/SGD' : 'USD/SGD',
+            toastMessage: `Applied quick curve shock (${presetId})`,
+          };
+        }),
+
+      applyParallelFxShift: (params) =>
+        set((state) => {
+          const values = buildParallelCurveShiftOverrides(params);
+          const next = { ...state.oisCurveOverrides };
+          for (const [rawKey, val] of Object.entries(values)) {
+            const key = rawKey as OisInputKey;
+            const meta = OIS_INPUT_META[key];
+            if (!meta) continue;
+            if (Math.abs(val - meta.baseline) <= 1e-6) {
+              delete next[key];
+            } else {
+              next[key] = val;
+            }
+          }
+          return { oisCurveOverrides: next, activeQuickShockId: null };
         }),
 
       toggleLinearBreakdown: () =>
@@ -526,7 +641,9 @@ export const useCioStore = create<CioStoreState>()(
           fx: { ...DEFAULT_FX },
           oisCurveOverrides: {},
           activeTenor: DEFAULT_FX_TENOR,
-          toastMessage: 'OIS curves, parallel shifts & tenor reset to Dec 5 market levels',
+          pcSdlRateMode: 'floating',
+          activeQuickShockId: null,
+          toastMessage: 'OIS curves, MAS S$NEER & tenor reset to Dec 5 market levels',
         }),
 
       setScenarioProb: (key, value) =>
@@ -803,6 +920,8 @@ export const useCioStore = create<CioStoreState>()(
         fx: state.fx,
         oisCurveOverrides: state.oisCurveOverrides,
         activeTenor: state.activeTenor,
+        pcSdlRateMode: state.pcSdlRateMode,
+        masPassThroughEnabled: state.masPassThroughEnabled,
         showLinearBreakdown: state.showLinearBreakdown,
         scenarios: state.scenarios,
         assetOverrides: state.assetOverrides,

@@ -18,6 +18,7 @@ export function App() {
   const fx = useCioStore((s) => s.fx);
   const oisCurveOverrides = useCioStore((s) => s.oisCurveOverrides);
   const activeTenor = useCioStore((s) => s.activeTenor);
+  const pcSdlRateMode = useCioStore((s) => s.pcSdlRateMode);
   const scenarios = useCioStore((s) => s.scenarios);
   const assetOverrides = useCioStore((s) => s.assetOverrides);
 
@@ -30,6 +31,7 @@ export function App() {
         fx,
         oisCurveOverrides,
         activeTenor,
+        pcSdlRateMode,
         scenarios,
         assetOverrides,
       }),
@@ -40,6 +42,7 @@ export function App() {
       fx,
       oisCurveOverrides,
       activeTenor,
+      pcSdlRateMode,
       scenarios,
       assetOverrides,
     ]

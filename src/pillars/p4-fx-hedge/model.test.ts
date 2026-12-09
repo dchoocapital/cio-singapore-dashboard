@@ -12,6 +12,7 @@ import {
   computeExactCipHedgeReturnPct,
   computeFxHedgeState,
   computeLinearHedgeReturnPct,
+  computeMasSneerOverlay,
   parseImportedOisPayload,
   ROLL_3M_FRICTION_BPS,
 } from './model';
@@ -46,12 +47,12 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     expect(base.usdSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
     expect(base.audSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
 
-    // 1M live Dec 2026 OIS (SOFR 4.19%, SORA 1.62%, basis -14 bps) -> -2.7006% (-29 pips)
+    // 1M live Dec 2026 OIS (SOFR 4.19%, SORA 1.62%, basis -14 bps) -> effective compounded -2.6674% (-29 pips)
     const usd1m = base.usdSgdCurve[0];
     expect(usd1m.foreignRatePct).toBeCloseTo(4.19, 4);
     expect(usd1m.soraPct).toBeCloseTo(1.62, 4);
     expect(usd1m.basisBps).toBe(-14);
-    expect(usd1m.exactReturnPct).toBeCloseTo(-2.7006, 3);
+    expect(usd1m.exactReturnPct).toBeCloseTo(-2.6674, 3);
     expect(usd1m.forwardPointsPips).toBe(-29);
 
     // 1Y live Dec 2026 OIS (SOFR 4.51%, SORA 1.77%, basis -13 bps) -> -2.7461% (-356 pips matching FXEmpire)
@@ -116,25 +117,41 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     expect(au.pickupVsSg10yBps).toBeLessThan(-40);
   });
 
-  it('wires 4B 1M OIS edits into spotSofrPct/spotSoraPct (floating PC) and active basis widening into activeUsdBasisDeltaBps', () => {
+  it('wires zero-drift 4B OIS into spotSofrPct/activeFloatingSofrPct (floating PC) and worst curve basis into activeUsdBasisDeltaBps', () => {
     const base = computeFxHedgeState(DEFAULT_FX);
-    expect(base.spotSofrPct).toBeCloseTo(3.93, 4);
-    expect(base.spotSoraPct).toBeCloseTo(1.43, 4);
+    expect(base.spotSofrPct).toBeCloseTo(4.19, 4);
+    expect(base.spotSoraPct).toBeCloseTo(1.62, 4);
+    expect(base.activeFloatingSofrPct).toBeCloseTo(4.51, 4);
     expect(base.activeUsdBasisDeltaBps).toBe(0);
 
-    // Editing 4B 1M SOFR (-50 bps vs 4.19) & SORA (-28 bps vs 1.62) updates spotSofrPct/spotSoraPct & floating pc-sdl
-    const shifted1m = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
-      'sofr-1m': 3.69, // -50 bps vs 4.19 baseline
-      'sora-1m': 1.34, // -28 bps vs 1.62 baseline
+    // Editing 4B 1Y SOFR (+50 bps vs 4.51 -> 5.01) & 1M SOFR/SORA updates tenor-matched floating pc-sdl & worst basis delta
+    const shifted = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
+      'sofr-1m': 3.69,
+      'sora-1m': 1.34,
+      'sofr-1y': 5.01,
       'usd-basis-1y': -73, // -60 bps wider than -13 baseline
     });
-    expect(shifted1m.spotSofrPct).toBeCloseTo(3.43, 4);
-    expect(shifted1m.spotSoraPct).toBeCloseTo(1.15, 4);
-    expect(shifted1m.activeUsdBasisDeltaBps).toBe(-60);
+    expect(shifted.spotSofrPct).toBeCloseTo(3.69, 4);
+    expect(shifted.spotSoraPct).toBeCloseTo(1.34, 4);
+    expect(shifted.activeFloatingSofrPct).toBeCloseTo(5.01, 4);
+    expect(shifted.activeUsdBasisDeltaBps).toBe(-60);
 
-    const rows = buildHedgedYieldRows(BASELINE_ASSETS, shifted1m);
+    const rows = buildHedgedYieldRows(BASELINE_ASSETS, shifted);
     const sdlRow = rows.find((r) => r.assetId === 'pc-sdl')!;
-    expect(sdlRow.localYieldPct).toBeCloseTo(8.43, 2); // 3.43% spot SOFR + 500 bps spread
+    expect(sdlRow.localYieldPct).toBeCloseTo(10.01, 2); // Tenor-matched 1Y SOFR 5.01% + 500 bps spread
+
+    // Fixed mode locks pc-sdl local yield to baseline 9.51% regardless of SOFR shocks
+    const fixedState = computeFxHedgeState(
+      DEFAULT_FX,
+      BASELINE_ANCHORS.sg10y,
+      '1Y',
+      { 'sofr-1y': 6.01 },
+      'fixed'
+    );
+    const fixedSdl = buildHedgedYieldRows(BASELINE_ASSETS, fixedState).find(
+      (r) => r.assetId === 'pc-sdl'
+    )!;
+    expect(fixedSdl.localYieldPct).toBeCloseTo(9.51, 2);
 
     // Quick curve shock builders produce exact expected per-tenor overrides off live Dec 2026 curve
     const fedCut = buildQuickCurveShockOverrides('fed-cut-50');
@@ -148,16 +165,34 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     expect(squeeze['usd-basis-1y']).toBe(-73);
   });
 
-  it('includes 3 bps 3M roll bid-ask friction in 1Y vs 3M execution signal and flips across curve shapes', () => {
+  it('eliminates flat-curve execution bias (Tenor Neutral on flat curve) and models MAS S$NEER dynamic equity hedge ratio', () => {
     const base = computeFxHedgeState(DEFAULT_FX);
-    // Live upward-sloping Dec 2026 USD OIS (3M 4.28% -> 1Y 4.51%): raw -10 bps + 3 bps friction = -7 bps (Tenor Neutral)
-    expect(base.usdExecution.recommendation).toBe('Tenor Neutral');
+    // Live upward-sloping Dec 2026 USD OIS (3M 4.28% -> 1Y 4.51%): raw -19 bps + 3 bps friction = -16 bps (Roll 3M Forward)
+    expect(base.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(base.usdExecution.lockIn1yVsRoll3mBps).toBe(
       base.usdExecution.rawCurveDiffBps + ROLL_3M_FRICTION_BPS
     );
     expect(base.usdExecution.rationale).toContain('3 bps 3M roll friction');
-    // Live AUD OIS humps at 3M (4.88% -> 4.83% 1Y) while SORA rises -> Lock 1Y Forward (+26 bps net)
+    // Live AUD OIS humps at 3M (4.88% -> 4.83% 1Y) while SORA rises -> Lock 1Y Forward
     expect(base.audExecution.recommendation).toBe('Lock 1Y Forward');
+
+    // Completely flat curve (SOFR 4.50%, SORA 1.50%, basis 0 across all tenors) MUST yield rawCurveDiffBps = 0 & Tenor Neutral
+    const flatCurve = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
+      'sofr-1m': 4.5,
+      'sofr-3m': 4.5,
+      'sofr-6m': 4.5,
+      'sofr-1y': 4.5,
+      'sora-1m': 1.5,
+      'sora-3m': 1.5,
+      'sora-6m': 1.5,
+      'sora-1y': 1.5,
+      'usd-basis-1m': 0,
+      'usd-basis-3m': 0,
+      'usd-basis-6m': 0,
+      'usd-basis-1y': 0,
+    });
+    expect(flatCurve.usdExecution.rawCurveDiffBps).toBe(0);
+    expect(flatCurve.usdExecution.recommendation).toBe('Tenor Neutral');
 
     // Raising 1Y SOFR & AONIA OIS steeply above 3M flips both pairs to Roll 3M Forward
     const steeper1y = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
@@ -173,6 +208,13 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
       'sofr-1y': 4.1,
     });
     expect(inverted1y.usdExecution.recommendation).toBe('Lock 1Y Forward');
+
+    // MAS S$NEER overlay: upper band (+1.85%) reduces equity hedge to 0-20%; lower band raises to 50%
+    const upperBand = computeMasSneerOverlay(1.85);
+    expect(upperBand.equityHedgeRatioPct).toBeGreaterThanOrEqual(0);
+    expect(upperBand.equityHedgeRatioPct).toBeLessThanOrEqual(20);
+    const lowerBand = computeMasSneerOverlay(-1.2);
+    expect(lowerBand.equityHedgeRatioPct).toBe(50);
   });
 
   it('computes 12-month monthly hedge cost trends (Jan–Dec 2026) across all 4 tenors with live Dec sync', () => {
@@ -225,7 +267,7 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     const state3m = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '3M');
 
     expect(state3m.activeTenor).toBe('3M');
-    expect(state3m.usdSgd.exactReturnPct).toBeCloseTo(-2.6417, 3);
+    expect(state3m.usdSgd.exactReturnPct).toBeCloseTo(-2.6157, 3);
     expect(state3m.usdSgd.forwardPointsPips).toBe(-86);
 
     // On upward-sloping live SOFR OIS, 3M drag (-2.64%) is lighter than 1Y (-2.75%), so 3M IG hedged yield > 1Y
@@ -253,5 +295,14 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
 
     const badRes = parseImportedOisPayload('{"unknown-key": 123}');
     expect(badRes.error).not.toBeNull();
+
+    // Strict parser rejects null/empty/boolean values instead of silently coercing to 0%
+    const nullRes = parseImportedOisPayload('{"sofr-1y": null, "sora-1y": "", "rba-1y": false}');
+    expect(nullRes.error).not.toBeNull();
+    expect(Object.keys(nullRes.values)).toHaveLength(0);
+    const csvEmptyRes = parseImportedOisPayload('sofr-1y,\nsora-1y,1.65');
+    expect(csvEmptyRes.error).toBeNull();
+    expect(csvEmptyRes.values['sofr-1y']).toBeUndefined();
+    expect(csvEmptyRes.values['sora-1y']).toBe(1.65);
   });
 });

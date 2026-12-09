@@ -2,23 +2,24 @@ import { useMemo, useState } from 'react';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import {
+  AlertTriangle,
   ArrowRightLeft,
   RotateCcw,
+  SlidersHorizontal,
   TrendingDown,
   TrendingUp,
   Upload,
   Zap,
 } from 'lucide-react';
 import { BASELINE_ANCHORS } from '../../../data/baselineDec2026';
+import { FX_OIS_CURVE_DEC2026 } from '../../../data/fxCurveDec2026';
 import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
 import { useCioStore } from '../../../store/cioStore';
 import {
-  buildQuickCurveShockOverrides,
+  MAS_SORA_PASS_THROUGH,
   parseImportedOisPayload,
   QUICK_CURVE_SHOCK_PRESETS,
   type FxModelOutput,
-  type FxPair,
-  type QuickCurveShockId,
   type QuickCurveShockPreset,
   type TenorExecutionSignal,
 } from '../model';
@@ -57,7 +58,8 @@ const SAMPLE_OIS_IMPORT = `{
 }`;
 
 function fmtSignedPct(val: number): string {
-  return `${val >= 0 ? '+' : '-'}${Math.abs(val).toFixed(2)}%`;
+  const safe = Math.abs(val) < 0.005 ? 0 : val;
+  return `${safe >= 0 ? '+' : '-'}${Math.abs(safe).toFixed(2)}%`;
 }
 
 function fmtSignedPips(pips: number): string {
@@ -70,8 +72,14 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
   const setOisQuote = useCioStore((s) => s.setOisQuote);
   const resetOisQuote = useCioStore((s) => s.resetOisQuote);
   const importOisQuotes = useCioStore((s) => s.importOisQuotes);
+  const applyQuickCurveShock = useCioStore((s) => s.applyQuickCurveShock);
+  const applyParallelFxShift = useCioStore((s) => s.applyParallelFxShift);
+  const activeQuickShockId = useCioStore((s) => s.activeQuickShockId);
+  const masPassThroughEnabled = useCioStore((s) => s.masPassThroughEnabled);
+  const toggleMasPassThrough = useCioStore((s) => s.toggleMasPassThrough);
+  const tablePair = useCioStore((s) => s.selectedFxPair);
+  const setTablePair = useCioStore((s) => s.setSelectedFxPair);
 
-  const [tablePair, setTablePair] = useState<FxPair>('USD/SGD');
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -86,6 +94,14 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
   } = fxState;
   const activeCurve = tablePair === 'USD/SGD' ? usdSgdCurve : audSgdCurve;
   const activeExec = tablePair === 'USD/SGD' ? usdExecution : audExecution;
+  const curve1y = activeCurve.find((p) => p.tenor === '1Y') ?? activeCurve[activeCurve.length - 1];
+  const base1yQuote =
+    FX_OIS_CURVE_DEC2026.find((q) => q.tenor === '1Y') ??
+    FX_OIS_CURVE_DEC2026[FX_OIS_CURVE_DEC2026.length - 1];
+  const currentUsd1yDelta = Number(
+    ((usdSgdCurve.find((p) => p.tenor === '1Y')?.foreignRatePct ?? base1yQuote.sofrOisPct) -
+      base1yQuote.sofrOisPct).toFixed(2)
+  );
 
   const handleApplyImport = () => {
     const res = parseImportedOisPayload(importText);
@@ -99,14 +115,13 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
     setImportText('');
   };
 
-  const handleQuickShock = (presetId: QuickCurveShockId) => {
-    const values = buildQuickCurveShockOverrides(presetId);
-    importOisQuotes(values);
-    if (presetId === 'rba-cut-50') {
-      setTablePair('AUD/SGD');
-    } else {
-      setTablePair('USD/SGD');
-    }
+  const handleParallelSofrSlide = (deltaPct: number) => {
+    applyParallelFxShift({
+      sofrDeltaPct: deltaPct,
+      ...(masPassThroughEnabled
+        ? { soraDeltaPct: Number((deltaPct * MAS_SORA_PASS_THROUGH).toFixed(2)) }
+        : {}),
+    });
   };
 
   const chartData = useMemo<ChartData<'line'>>(() => {
@@ -264,28 +279,89 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
         </div>
       </div>
 
-      {/* Compact 1-Line Quick Curve Shock Strip (writes directly into 4B oisCurveOverrides) */}
-      <div
-        data-testid="p4-quick-shocks"
-        className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums"
-      >
-        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
-          <Zap className="w-3 h-3 text-amber-600" />
-          <span>Quick Curve Shocks:</span>
-        </span>
-        {QUICK_CURVE_SHOCK_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            data-testid={`btn-quick-shock-${preset.id}`}
-            title={preset.description}
-            onClick={() => handleQuickShock(preset.id)}
-            className={`px-2 py-0.5 rounded-md border font-semibold transition ${SHOCK_BTN_TONE[preset.tone]}`}
+      {/* Compact Quick Curve Shocks + Parallel SOFR Shift + MAS BBC SORA Pass-Through Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+        <div
+          data-testid="p4-quick-shocks"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+            <Zap className="w-3 h-3 text-amber-600" />
+            <span>Quick Curve Shocks:</span>
+          </span>
+          {QUICK_CURVE_SHOCK_PRESETS.map((preset) => {
+            const isSelected = activeQuickShockId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`btn-quick-shock-${preset.id}`}
+                title={`${preset.description} (Replaces curve shock; click again to clear)`}
+                onClick={() => applyQuickCurveShock(preset.id)}
+                className={`px-2 py-0.5 rounded-md border font-semibold transition ${
+                  isSelected
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : SHOCK_BTN_TONE[preset.tone]
+                }`}
+              >
+                {preset.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10.5px] text-slate-700"
+            title="Parallel shift across 1M–1Y SOFR OIS curve relative to Dec 5 market"
           >
-            {preset.shortLabel}
+            <SlidersHorizontal className="w-3 h-3 text-slate-400" />
+            <span className="font-medium">Parallel SOFR:</span>
+            <input
+              type="range"
+              min={-2.5}
+              max={3.0}
+              step={0.25}
+              value={Math.max(-2.5, Math.min(3.0, currentUsd1yDelta))}
+              aria-label="Parallel SOFR OIS curve shift"
+              data-testid="slider-parallel-sofr"
+              onChange={(e) => handleParallelSofrSlide(parseFloat(e.target.value))}
+              className="w-20 cursor-pointer"
+            />
+            <span className="font-semibold text-slate-900 w-12 text-right">
+              {currentUsd1yDelta >= 0 ? '+' : ''}
+              {Math.round(currentUsd1yDelta * 100)} bps
+            </span>
+          </label>
+
+          <button
+            type="button"
+            data-testid="btn-mas-passthrough"
+            onClick={toggleMasPassThrough}
+            title="When enabled, manual SOFR OIS edits automatically shift SORA OIS by 0.55× to reflect historical MAS BBC FX-swap pass-through."
+            className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold transition ${
+              masPassThroughEnabled
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            MAS 0.55× SORA Pass-Through: {masPassThroughEnabled ? 'ON' : 'OFF'}
           </button>
-        ))}
+        </div>
       </div>
+
+      {fxState.hasMasSoraDivergenceWarning && (
+        <div
+          data-testid="p4-mas-divergence-warning"
+          className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 leading-snug"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            <strong>MAS BBC Consistency Caveat:</strong> Your SOFR vs. SORA curve edits diverge by{' '}
+            <strong>{fxState.sofrSoraShiftDivergenceBps} bps</strong> on the active {activeTenor} tenor. Because MAS manages S$NEER rather than SORA directly, holding SORA fixed during a large SOFR shock implicitly assumes extra SGD appreciation; enable <strong>MAS 0.55× SORA Pass-Through</strong> for historical swap pass-through.
+          </span>
+        </div>
+      )}
 
       {importOpen && (
         <IndicatorImportDrawer
@@ -503,7 +579,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                               const v = parseInt(e.target.value, 10);
                               if (Number.isFinite(v)) setOisQuote(pt.basisInputKey, v);
                             }}
-                            className={`w-12 text-right rounded border px-1 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-red-500 ${
+                            className={`w-16 text-right rounded border px-1 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-red-500 ${
                               pt.basisOverridden
                                 ? 'bg-red-50 border-red-300 text-red-900'
                                 : 'bg-white border-slate-200 text-slate-800'
@@ -546,7 +622,11 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                         >
                           {fmtSignedPct(pt.exactReturnPct)}
                         </div>
-                        <div className="text-[10px] text-emerald-700">
+                        <div
+                          className={`text-[10px] ${
+                            pt.compoundingDiffBps >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
                           comp {pt.compoundingDiffBps >= 0 ? '+' : ''}
                           {pt.compoundingDiffBps} bps
                         </div>
@@ -570,8 +650,8 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                 {activeCurve[0].spot.toFixed(4)}
               </strong>{' '}
               • Effective 1Y OIS:{' '}
-              {activeCurve[3].foreignRatePct.toFixed(2)}% vs. SORA{' '}
-              {activeCurve[3].soraPct.toFixed(2)}%
+              {curve1y.foreignRatePct.toFixed(2)}% vs. SORA{' '}
+              {curve1y.soraPct.toFixed(2)}%
             </span>
             <span>
               Hedging outperforms if spot drops below <strong>B/E Spot</strong>

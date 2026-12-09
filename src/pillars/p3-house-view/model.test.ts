@@ -457,9 +457,10 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
 
     const basePc = baseRows.find((r) => r.asset.id === 'pc-sdl')!;
     const highSofrPc = highSofrRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(basePc.effectiveLocalYield).toBeCloseTo(8.93, 2);
-    expect(highSofrPc.effectiveLocalYield).toBeCloseTo(10.5, 2);
-    expect(highSofrPc.hedgedYield!.hedgedYieldPct).toBeGreaterThan(5.8);
+    // Tenor-matched floating 1Y SOFR (4.51% + 500 bps = 9.51%; shocked 1Y SOFR 6.08% + 500 bps = 11.08%)
+    expect(basePc.effectiveLocalYield).toBeCloseTo(9.51, 2);
+    expect(highSofrPc.effectiveLocalYield).toBeCloseTo(11.08, 2);
+    expect(highSofrPc.hedgedYield!.hedgedYieldPct).toBeGreaterThan(6.3);
     expect(basePc.factorBreakdowns.momentum.indicators[0].id).toBe('pc-loan-200d');
 
     // Borrower ICR compression + spread tightening degrades Fundamentals & downgrades stance

@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { CalendarRange } from 'lucide-react';
 import { BASELINE_ANCHORS } from '../../../data/baselineDec2026';
 import { FX_TENORS, type FxTenor } from '../../../data/fxCurveDec2026';
 import { useCioStore } from '../../../store/cioStore';
-import type { FxModelOutput, FxPair } from '../model';
+import type { FxModelOutput } from '../model';
 
 interface HedgeCostTrendCardProps {
   fxState: FxModelOutput;
@@ -42,7 +42,8 @@ const TENOR_COLORS: Record<
 };
 
 function fmtSignedPct(val: number): string {
-  return `${val >= 0 ? '+' : '-'}${Math.abs(val).toFixed(2)}%`;
+  const safe = Math.abs(val) < 0.005 ? 0 : val;
+  return `${safe >= 0 ? '+' : '-'}${Math.abs(safe).toFixed(2)}%`;
 }
 
 function fmtSignedBps(bps: number): string {
@@ -51,7 +52,8 @@ function fmtSignedBps(bps: number): string {
 
 export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
   const setFxTenor = useCioStore((s) => s.setFxTenor);
-  const [trendPair, setTrendPair] = useState<FxPair>('USD/SGD');
+  const trendPair = useCioStore((s) => s.selectedFxPair);
+  const setTrendPair = useCioStore((s) => s.setSelectedFxPair);
 
   const { activeTenor, usdMonthlyTrend, audMonthlyTrend } = fxState;
   const activeTrend = trendPair === 'USD/SGD' ? usdMonthlyTrend : audMonthlyTrend;
@@ -244,10 +246,10 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
               </div>
 
               <div className="mt-1 pt-1 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
-                <span title={`Deepest drag in ${stats.min12mLabel}`}>
+                <span title={`Lowest hedge return in ${stats.min12mLabel}`}>
                   Low: {fmtSignedPct(stats.min12mPct)} ({stats.min12mLabel})
                 </span>
-                <span title={`Lightest drag in ${stats.max12mLabel}`}>
+                <span title={`Highest hedge return in ${stats.max12mLabel}`}>
                   High: {fmtSignedPct(stats.max12mPct)} ({stats.max12mLabel})
                 </span>
               </div>

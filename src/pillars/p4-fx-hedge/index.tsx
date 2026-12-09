@@ -27,7 +27,6 @@ export function Pillar4FxHedge({
 }: Pillar4FxHedgeProps) {
   const rawSubView = useCioStore((s) => s.subSections.p4);
   const setSubSection = useCioStore((s) => s.setSubSection);
-  const activeTenor = useCioStore((s) => s.activeTenor);
   const setFxTenor = useCioStore((s) => s.setFxTenor);
   const resetFx = useCioStore((s) => s.resetFx);
 
@@ -40,7 +39,11 @@ export function Pillar4FxHedge({
       ? rawSubView
       : 'all';
 
-  const isModified = activeTenor !== DEFAULT_FX_TENOR || fxState.hasOisOverrides;
+  const isModified =
+    fxState.activeTenor !== DEFAULT_FX_TENOR ||
+    fxState.hasOisOverrides ||
+    fxState.masSneer.isOverridden ||
+    fxState.pcSdlRateMode !== 'floating';
 
   const showKpi = subView === 'all' || subView === 'kpi';
   const showCurve = subView === 'all' || subView === 'curve';

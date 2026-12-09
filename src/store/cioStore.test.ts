@@ -162,19 +162,20 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
       }
     }
 
+    store.setRegimeIndicator('global-pmi', 46.5);
     store.setRegimeIndicator('us-pmi', 44.0);
     store.setRegimeIndicator('us-cfnai', -0.9);
     store.setRegimeIndicator('sg-sipmm-pmi', 47.5);
     store.setRegimeIndicator('us-core-pce', 1.6);
-    store.setRegimeIndicator('us-core-pce-3m', 1.2);
+    store.setRegimeIndicator('us-infl-impulse', -1.2);
     store.setRegimeIndicator('sg-core-cpi', 1.2);
 
     const shockedState = useCioStore.getState();
     const shocked = deriveCioModels(shockedState);
-    expect(shocked.regime.macroGrowthScore).toBeLessThan(40);
+    expect(shocked.regime.macroGrowthScore).toBeLessThan(35);
     expect(shocked.regime.activeRegime).toBe('Slowdown');
     expect(shocked.regime.hasOverrides).toBe(true);
-    expect(shocked.regime.overrideCount).toBe(6);
+    expect(shocked.regime.overrideCount).toBe(7);
 
     const shockedUsEq = shocked.houseViewRows.find((r) => r.asset.id === 'eq-us')!;
     expect(shockedUsEq.factors.macro).toBeLessThan(baseUsEq.factors.macro);

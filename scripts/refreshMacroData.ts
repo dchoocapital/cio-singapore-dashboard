@@ -10,18 +10,18 @@
  *   node --experimental-strip-types scripts/refreshMacroData.ts --dry-run
  *
  * Official Series Covered Automatically:
- *   - us-cfnai       : FRED CFNAIMA3 (Chicago Fed National Activity Index, 3M Moving Avg)
- *   - us-core-pce    : FRED PCEPILFE (YoY % calculated from t vs t-12)
- *   - us-core-pce-3m : FRED PCEPILFE (3M Annualized SAAR % calculated from (t / t-3)^4 - 1)
- *   - us-5y5y        : FRED T5YIFR (%)
- *   - us-10y-real    : FRED DFII10 (%)
- *   - broad-usd      : FRED DTWEXBGS (Fed Broad Trade-Weighted USD Index)
- *   - us-hy-oas      : FRED BAMLH0A0HYM2 (% converted to bps)
- *   - sg-sora        : MAS Domestic Interest Rates Open API (3M Compounded SORA, %)
- *   - sg-core-cpi    : SingStat TableBuilder API M213801 (MAS Core CPI YoY %)
+ *   - us-cfnai        : FRED CFNAIMA3 (Chicago Fed National Activity Index, 3M Moving Avg)
+ *   - us-core-pce     : FRED PCEPILFE (YoY % calculated from t vs t-12)
+ *   - us-infl-impulse : FRED CPIAUCSL (12M Inflation Impulse ΔYoY in pp: YoY(t) - YoY(t-12))
+ *   - us-5y5y         : FRED T5YIFR (%)
+ *   - us-10y-real     : FRED DFII10 (%)
+ *   - broad-usd       : FRED DTWEXBGS (Fed Broad Trade-Weighted USD Index)
+ *   - us-hy-oas       : FRED BAMLH0A0HYM2 (% converted to bps)
+ *   - sg-sora         : MAS Domestic Interest Rates Open API (3M Compounded SORA, %)
+ *   - sg-core-cpi     : SingStat TableBuilder API M213801 (MAS Core CPI YoY %)
  *
- * Survey & Consensus Series (manual / S&P Global / SIPMM / FactSet / IBES merge):
- *   - us-pmi, dm-ex-us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev
+ * Survey & Consensus Series (manual / J.P. Morgan / S&P Global / SIPMM / FactSet / IBES merge):
+ *   - global-pmi, us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -129,15 +129,15 @@ async function run(): Promise<void> {
       asOf: '2026-12-05',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 5, 2026 upgraded 16-indicator baseline template)',
+        mode: 'dry-run (Late 2026 Level + Impulse 16-indicator baseline template)',
       },
       indicators: {
-        'us-pmi': 54.6,
-        'us-cfnai': 0.22,
-        'dm-ex-us-pmi': 51.8,
-        'sg-sipmm-pmi': 50.8,
+        'global-pmi': 52.4,
+        'us-pmi': 52.2,
+        'us-cfnai': -0.02,
+        'sg-sipmm-pmi': 50.4,
         'us-core-pce': 3.2,
-        'us-core-pce-3m': 3.1,
+        'us-infl-impulse': 1.0,
         'us-5y5y': 2.33,
         'sg-core-cpi': 1.9,
         'sp500-ntm-eps': 15.8,
@@ -173,9 +173,10 @@ async function run(): Promise<void> {
     notes.push('FRED_API_KEY not set — skipped FRED US macro/rate series.');
   } else {
     try {
-      const [cfnai, pce, bei5y5y, real10y, broadUsd, hyOas] = await Promise.all([
+      const [cfnai, pce, cpi, bei5y5y, real10y, broadUsd, hyOas] = await Promise.all([
         fetchFredSeries('CFNAIMA3', fredKey, 5),
         fetchFredSeries('PCEPILFE', fredKey, 15),
+        fetchFredSeries('CPIAUCSL', fredKey, 26),
         fetchFredSeries('T5YIFR', fredKey, 5),
         fetchFredSeries('DFII10', fredKey, 5),
         fetchFredSeries('DTWEXBGS', fredKey, 5),
@@ -191,10 +192,11 @@ async function run(): Promise<void> {
         indicators['us-core-pce'] = Number(yoy.toFixed(1));
         sources['us-core-pce'] = `FRED:PCEPILFE YoY (${pce[0].date})`;
       }
-      if (pce.length >= 4) {
-        const saar3m = (Math.pow(pce[0].value / pce[3].value, 4) - 1) * 100;
-        indicators['us-core-pce-3m'] = Number(saar3m.toFixed(1));
-        sources['us-core-pce-3m'] = `FRED:PCEPILFE 3M SAAR (${pce[0].date})`;
+      if (cpi.length >= 25) {
+        const yoyNow = (cpi[0].value / cpi[12].value - 1) * 100;
+        const yoyPrior = (cpi[12].value / cpi[24].value - 1) * 100;
+        indicators['us-infl-impulse'] = Number((yoyNow - yoyPrior).toFixed(1));
+        sources['us-infl-impulse'] = `FRED:CPIAUCSL ΔYoY (${cpi[0].date})`;
       }
       if (bei5y5y[0]) {
         indicators['us-5y5y'] = Number(bei5y5y[0].value.toFixed(2));
@@ -238,7 +240,7 @@ async function run(): Promise<void> {
   }
 
   notes.push(
-    'Survey & equity consensus indicators (us-pmi, dm-ex-us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev) retain baseline values unless merged manually.'
+    'Survey & equity consensus indicators (global-pmi, us-pmi, sg-sipmm-pmi, sp500-ntm-eps, sp500-eps-rev, sp500-op-margin, apxj-eps-rev) retain baseline values unless merged manually.'
   );
 
   const output: MacroSnapshotOutput = {

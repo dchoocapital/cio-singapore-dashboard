@@ -40,11 +40,11 @@ const SIGNAL_TONE: Record<RegimeModelOutput['bottomUpSignal']['tone'], string> =
 };
 
 const SAMPLE_IMPORT_SNIPPET = `{
+  "global-pmi": 52.5,
   "us-pmi": 52.8,
-  "us-cfnai": 0.15,
-  "us-core-pce": 1.9,
-  "us-core-pce-3m": 1.7,
-  "sg-core-cpi": 1.5
+  "us-core-pce": 2.3,
+  "us-infl-impulse": -0.6,
+  "sg-core-cpi": 1.6
 }`;
 
 export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
@@ -158,7 +158,7 @@ export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
           applyButtonTestId="btn-apply-import"
           title="Import Macro Snapshot (JSON or CSV)"
           scriptPath="scripts/refreshMacroData.ts"
-          csvExample="us-pmi,52.8"
+          csvExample="global-pmi,52.5"
           sampleLabel="Load Disinflation Sample"
           sampleSnippet={SAMPLE_IMPORT_SNIPPET}
           value={importText}

@@ -10,7 +10,7 @@ export interface MacroIndicatorDef {
   name: string;
   shortName: string;
   region: 'US' | 'SG' | 'APAC' | 'Global';
-  unit: '%' | 'pts' | 'bps' | 'x' | 'idx';
+  unit: '%' | 'pp' | 'pts' | 'bps' | 'x' | 'idx';
   decimals: number;
   /** Whether positive values should display an explicit leading '+' sign */
   signed?: boolean;
@@ -49,7 +49,7 @@ export interface HistoricalRegimeSnapshot {
 }
 
 export interface HistoricalRegimeAnchor {
-  id: 'dec-2017' | 'apr-2020' | 'jun-2021' | 'oct-2022';
+  id: 'apr-2020' | 'dec-2020' | 'dec-2021' | 'dec-2022';
   label: string;
   shortLabel: string;
   dateLabel: string;
@@ -59,14 +59,40 @@ export interface HistoricalRegimeAnchor {
 }
 
 /**
- * 16 institutional macro, inflation, corporate earnings, and liquidity indicators
- * anchored to Dec 5, 2026 (SGD Multi-Asset CIO Lens).
+ * 16 institutional macro, inflation (Level + Impulse), corporate earnings, and liquidity indicators
+ * anchored to Late 2026 / Dec 5, 2026 (SGD Multi-Asset CIO Lens).
  *
- * Calibrated to central-bank mandates and 15Y–20Y structural norms rather than
- * COVID-distorted 10Y means; standalone China macro is excluded (isolated in Pillar 3).
+ * Calibrated so:
+ * - Growth PMIs center on the literal 50.0 expansion/contraction threshold (with CFNAI at 0.00).
+ * - Inflation blends 55% Level (vs Fed 2.0% / MAS 1.8% norms) + 45% 12M Impulse (ΔYoY vs 0.0 pp),
+ *   capturing both absolute strain and disinflation/re-acceleration regime transitions.
+ * - Standalone China macro is excluded (China equity fundamentals remain isolated in Pillar 3).
  */
 export const REGIME_INDICATORS: MacroIndicatorDef[] = [
   // ── A. Macro Growth (subScoreId: 'growth' — drives 2x2 Quadrant X-Axis) ──
+  {
+    id: 'global-pmi',
+    subScoreId: 'growth',
+    name: 'J.P. Morgan Global Composite PMI',
+    shortName: 'Global PMI',
+    region: 'Global',
+    unit: 'pts',
+    decimals: 1,
+    scale: 'linear',
+    currentValue: 52.4,
+    threeYearAgoValue: 51.0,
+    mean10Y: 50.0,
+    std10Y: 3.0,
+    anchorBasis: 'Global Expansion = 50.0',
+    polarity: 1,
+    weight: 0.3,
+    min: 25,
+    max: 62,
+    step: 0.1,
+    source: 'J.P. Morgan / S&P Global',
+    seriesCode: 'JPM_GLOBAL_COMP_PMI',
+    asOf: 'Nov 2026',
+  },
   {
     id: 'us-pmi',
     subScoreId: 'growth',
@@ -76,11 +102,11 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'pts',
     decimals: 1,
     scale: 'linear',
-    currentValue: 54.6,
+    currentValue: 52.2,
     threeYearAgoValue: 50.9,
-    mean10Y: 51.5,
-    std10Y: 3.2,
-    anchorBasis: '20Y Expansion Norm',
+    mean10Y: 50.0,
+    std10Y: 3.5,
+    anchorBasis: 'US Expansion = 50.0',
     polarity: 1,
     weight: 0.25,
     min: 25,
@@ -100,8 +126,8 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     decimals: 2,
     signed: true,
     scale: 'linear',
-    currentValue: 0.22,
-    threeYearAgoValue: -0.12,
+    currentValue: -0.02,
+    threeYearAgoValue: -0.08,
     mean10Y: 0.0,
     std10Y: 0.45,
     anchorBasis: 'US Trend = 0.00',
@@ -115,29 +141,6 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     asOf: 'Oct 2026',
   },
   {
-    id: 'dm-ex-us-pmi',
-    subScoreId: 'growth',
-    name: 'DM ex-US Composite PMI (EZ/JP/UK)',
-    shortName: 'DM ex-US PMI',
-    region: 'Global',
-    unit: 'pts',
-    decimals: 1,
-    scale: 'linear',
-    currentValue: 51.8,
-    threeYearAgoValue: 48.2,
-    mean10Y: 51.0,
-    std10Y: 3.0,
-    anchorBasis: '20Y DM Expansion Norm',
-    polarity: 1,
-    weight: 0.25,
-    min: 20,
-    max: 65,
-    step: 0.1,
-    source: 'S&P Global / HCOB',
-    seriesCode: 'SPG_DM_EX_US_PMI',
-    asOf: 'Nov 2026',
-  },
-  {
     id: 'sg-sipmm-pmi',
     subScoreId: 'growth',
     name: 'Singapore SIPMM Manufacturing PMI',
@@ -146,13 +149,13 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'pts',
     decimals: 1,
     scale: 'linear',
-    currentValue: 50.8,
+    currentValue: 50.4,
     threeYearAgoValue: 50.5,
-    mean10Y: 50.2,
+    mean10Y: 50.0,
     std10Y: 1.2,
-    anchorBasis: '20Y SG Mfg Norm',
+    anchorBasis: 'SG Expansion = 50.0',
     polarity: 1,
-    weight: 0.25,
+    weight: 0.2,
     min: 44,
     max: 56,
     step: 0.1,
@@ -161,7 +164,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     asOf: 'Nov 2026',
   },
 
-  // ── B. Inflation & Policy Pressure (100 - Score drives 2x2 Quadrant Y-Axis) ──
+  // ── B. Inflation & Policy Pressure (55% Level + 45% Impulse; 100 - Score drives Y-Axis) ──
   {
     id: 'us-core-pce',
     subScoreId: 'inflationPolicy',
@@ -174,39 +177,40 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     currentValue: 3.2,
     threeYearAgoValue: 2.9,
     mean10Y: 2.0,
-    std10Y: 0.9,
+    std10Y: 1.0,
     anchorBasis: 'Fed 2.0% Mandate',
     polarity: -1,
-    weight: 0.35,
+    weight: 0.25,
     min: 0.5,
     max: 6.5,
     step: 0.1,
     source: 'BEA / FRED',
     seriesCode: 'FRED:PCEPILFE',
-    asOf: 'Oct 2026',
+    asOf: 'Q4 2026',
   },
   {
-    id: 'us-core-pce-3m',
+    id: 'us-infl-impulse',
     subScoreId: 'inflationPolicy',
-    name: 'US Core PCE 3M Annualized (SAAR)',
-    shortName: 'US PCE 3M',
+    name: 'US CPI 12M Inflation Impulse (ΔYoY)',
+    shortName: 'Infl. Impulse',
     region: 'US',
-    unit: '%',
+    unit: 'pp',
     decimals: 1,
+    signed: true,
     scale: 'linear',
-    currentValue: 3.1,
-    threeYearAgoValue: 2.2,
-    mean10Y: 2.0,
-    std10Y: 1.1,
-    anchorBasis: 'Fed 2.0% Mandate (Mom.)',
+    currentValue: 1.0,
+    threeYearAgoValue: -3.1,
+    mean10Y: 0.0,
+    std10Y: 0.9,
+    anchorBasis: 'Disinfl. < 0 < Re-Accel',
     polarity: -1,
-    weight: 0.2,
-    min: -2.0,
-    max: 7.5,
+    weight: 0.45,
+    min: -4.5,
+    max: 6.0,
     step: 0.1,
-    source: 'BEA / FRED',
-    seriesCode: 'FRED:PCEPILFE_3M_SAAR',
-    asOf: 'Oct 2026',
+    source: 'BLS / FRED',
+    seriesCode: 'FRED:CPIAUCSL_DYOY',
+    asOf: 'Sep 2026',
   },
   {
     id: 'us-5y5y',
@@ -223,7 +227,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     std10Y: 0.25,
     anchorBasis: '2.0% PCE Equiv. Anchor',
     polarity: -1,
-    weight: 0.25,
+    weight: 0.15,
     min: 1.4,
     max: 3.5,
     step: 0.02,
@@ -246,7 +250,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     std10Y: 0.9,
     anchorBasis: 'MAS Structural Norm',
     polarity: -1,
-    weight: 0.2,
+    weight: 0.15,
     min: -1.0,
     max: 6.0,
     step: 0.1,
@@ -452,8 +456,9 @@ export const DEFAULT_REGIME_INDICATOR_VALUES: Record<string, number> =
 
 /**
  * Curated 3-Year Historical Macro Snapshots (3Y Ago -> 2Y Ago -> 1Y Ago -> 6M Ago).
- * Each snapshot runs through the exact same Z-Score Diffusion engine as Today,
- * guaranteeing 100% methodological consistency along the 2x2 quadrant trajectory.
+ * Aligned with the verified 2020-2026 clockwise macro loop:
+ *   Dec '23 Goldilocks (Immaculate Disinflation) -> Dec '24 Goldilocks (Services Expansion) ->
+ *   Dec '25 Goldilocks (Benign Equilibrium) -> Jun '26 Reflation -> Late '26 Reflation-Strain / Stagflation-Lite.
  */
 export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
   {
@@ -462,14 +467,14 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '3Y Ago',
     dateLabel: 'Dec 2023',
     narrative:
-      'Post-hike stagflation exit: DM ex-US PMI in contraction (48.2) & still-elevated SG Core CPI (3.3%) / US Core PCE (2.9%) as 3M momentum begins cooling.',
+      'Goldilocks / Immaculate Disinflation: Global PMI back in expansion (51.0) while US CPI plunged -3.1 pp YoY (6.5% → 3.4%), triggering the Fed pivot rally.',
     values: {
+      'global-pmi': 51.0,
       'us-pmi': 50.9,
-      'us-cfnai': -0.12,
-      'dm-ex-us-pmi': 48.2,
+      'us-cfnai': -0.08,
       'sg-sipmm-pmi': 50.5,
       'us-core-pce': 2.9,
-      'us-core-pce-3m': 2.2,
+      'us-infl-impulse': -3.1,
       'us-5y5y': 2.24,
       'sg-core-cpi': 3.3,
       'sp500-ntm-eps': 10.6,
@@ -488,16 +493,16 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '2Y Ago',
     dateLabel: 'Dec 2024',
     narrative:
-      'Disinflationary soft landing: US & SG PMIs expand while SG Core CPI cools to 1.7% and 3M US Core PCE eases below 2.0%, relieving policy stress.',
+      'Goldilocks / Services-Led Expansion: Global PMI firmed to 52.6 on US services & Asian export front-loading while US CPI cooled further to 2.9% (-0.5 pp YoY).',
     values: {
-      'us-pmi': 53.8,
-      'us-cfnai': 0.04,
-      'dm-ex-us-pmi': 49.8,
+      'global-pmi': 52.6,
+      'us-pmi': 55.4,
+      'us-cfnai': 0.06,
       'sg-sipmm-pmi': 51.1,
-      'us-core-pce': 2.6,
-      'us-core-pce-3m': 1.9,
-      'us-5y5y': 2.18,
-      'sg-core-cpi': 1.7,
+      'us-core-pce': 2.8,
+      'us-infl-impulse': -0.5,
+      'us-5y5y': 2.22,
+      'sg-core-cpi': 1.8,
       'sp500-ntm-eps': 13.4,
       'sp500-eps-rev': 1.8,
       'sp500-op-margin': 12.6,
@@ -514,16 +519,16 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '1Y Ago',
     dateLabel: 'Dec 2025',
     narrative:
-      'Reflation transition: AI capex & fiscal impulse lift US/DM activity above trend while sticky services inflation lifts Core PCE back toward 2.9%.',
+      'Goldilocks / Benign Equilibrium: Global PMI held steady at 52.0 (+3.5% global GDP) as US headline/core CPI converged to 2.7% / 2.6% (-0.2 pp YoY).',
     values: {
-      'us-pmi': 54.8,
-      'us-cfnai': 0.18,
-      'dm-ex-us-pmi': 51.4,
-      'sg-sipmm-pmi': 50.8,
-      'us-core-pce': 2.9,
-      'us-core-pce-3m': 2.6,
-      'us-5y5y': 2.26,
-      'sg-core-cpi': 1.8,
+      'global-pmi': 52.0,
+      'us-pmi': 53.0,
+      'us-cfnai': 0.08,
+      'sg-sipmm-pmi': 50.6,
+      'us-core-pce': 2.4,
+      'us-infl-impulse': -0.2,
+      'us-5y5y': 2.2,
+      'sg-core-cpi': 1.5,
       'sp500-ntm-eps': 14.5,
       'sp500-eps-rev': 3.2,
       'sp500-op-margin': 13.0,
@@ -540,16 +545,16 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '6M Ago',
     dateLabel: 'Jun 2026',
     narrative:
-      'Peak cycle expansion: broad US, DM ex-US, and SG manufacturing momentum push Growth to cycle highs as hawkish holds keep inflation elevated.',
+      'Reflation breakout: AI/tech capex expansion lifted Global PMI near 52.9 as rising energy & services pressures pushed inflation back onto an upward impulse (+0.5 pp YoY).',
     values: {
-      'us-pmi': 55.9,
-      'us-cfnai': 0.34,
-      'dm-ex-us-pmi': 52.4,
-      'sg-sipmm-pmi': 51.1,
-      'us-core-pce': 3.0,
-      'us-core-pce-3m': 2.9,
+      'global-pmi': 52.9,
+      'us-pmi': 54.0,
+      'us-cfnai': 0.14,
+      'sg-sipmm-pmi': 50.9,
+      'us-core-pce': 2.9,
+      'us-infl-impulse': 0.5,
       'us-5y5y': 2.29,
-      'sg-core-cpi': 1.9,
+      'sg-core-cpi': 1.8,
       'sp500-ntm-eps': 15.2,
       'sp500-eps-rev': 4.1,
       'sp500-op-margin': 13.2,
@@ -563,29 +568,10 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
 ];
 
 /**
- * 4 multi-cycle historical anchor episodes evaluated through the exact same
- * Pillar 1 model to validate quadrant calibration across all 4 macro regimes.
+ * 4 canonical 2020-2022 multi-cycle validation anchors evaluated through the exact same
+ * Pillar 1 model to prove quadrant calibration across the entire clockwise macro loop.
  */
 export const REGIME_HISTORICAL_ANCHORS: HistoricalRegimeAnchor[] = [
-  {
-    id: 'dec-2017',
-    label: "Dec 2017 (Goldilocks Anchor)",
-    shortLabel: "Dec '17",
-    dateLabel: 'Dec 2017',
-    expectedRegime: 'Goldilocks',
-    narrative:
-      'Synchronized global expansion (US/DM ex-US/SG PMIs booming) paired with benign sub-mandate US Core PCE (1.6%) and MAS Core CPI (1.3%).',
-    values: {
-      'us-pmi': 54.5,
-      'us-cfnai': 0.35,
-      'dm-ex-us-pmi': 56.5,
-      'sg-sipmm-pmi': 52.8,
-      'us-core-pce': 1.6,
-      'us-core-pce-3m': 1.7,
-      'us-5y5y': 2.05,
-      'sg-core-cpi': 1.3,
-    },
-  },
   {
     id: 'apr-2020',
     label: "Apr 2020 (COVID Sudden Stop)",
@@ -593,53 +579,72 @@ export const REGIME_HISTORICAL_ANCHORS: HistoricalRegimeAnchor[] = [
     dateLabel: 'Apr 2020',
     expectedRegime: 'Slowdown',
     narrative:
-      'Global lockdown sudden stop (US/DM PMIs collapsed <30, CFNAI -6.0) with acute disinflationary demand shock (3M Core PCE -1.5%, SG Core CPI -0.3%).',
+      'Global lockdown sudden stop (Global PMI 26.2, US PMI 27.0, CFNAI -6.0) paired with acute disinflationary demand shock (-1.7 pp CPI impulse, SG Core CPI -0.3%).',
     values: {
+      'global-pmi': 26.2,
       'us-pmi': 27.0,
       'us-cfnai': -6.0,
-      'dm-ex-us-pmi': 18.0,
       'sg-sipmm-pmi': 44.7,
       'us-core-pce': 1.0,
-      'us-core-pce-3m': -1.5,
+      'us-infl-impulse': -1.7,
       'us-5y5y': 1.45,
       'sg-core-cpi': -0.3,
     },
   },
   {
-    id: 'jun-2021',
-    label: "Jun 2021 (Post-COVID Reflation)",
-    shortLabel: "Jun '21",
-    dateLabel: 'Jun 2021',
-    expectedRegime: 'Reflation / Late-Cycle',
+    id: 'dec-2020',
+    label: "Dec 2020 (Goldilocks Recovery)",
+    shortLabel: "Dec '20",
+    dateLabel: 'Dec 2020',
+    expectedRegime: 'Goldilocks',
     narrative:
-      'Reopening boom (US PMI 63.7, DM ex-US 58.5, CFNAI +0.85) colliding with supply bottlenecks and surging US Core PCE (3.6% YoY / 5.2% 3M SAAR).',
+      'Post-lockdown vaccine recovery (Global PMI 52.7, US PMI 55.3) with subdued inflation (US CPI 1.4%, -0.9 pp YoY impulse) and maximally stimulative policy.',
     values: {
-      'us-pmi': 63.7,
-      'us-cfnai': 0.85,
-      'dm-ex-us-pmi': 58.5,
-      'sg-sipmm-pmi': 50.8,
-      'us-core-pce': 3.6,
-      'us-core-pce-3m': 5.2,
-      'us-5y5y': 2.3,
-      'sg-core-cpi': 0.6,
+      'global-pmi': 52.7,
+      'us-pmi': 55.3,
+      'us-cfnai': 0.42,
+      'sg-sipmm-pmi': 50.5,
+      'us-core-pce': 1.6,
+      'us-infl-impulse': -0.9,
+      'us-5y5y': 2.02,
+      'sg-core-cpi': -0.3,
     },
   },
   {
-    id: 'oct-2022',
-    label: "Oct 2022 (Stagflation Shock)",
-    shortLabel: "Oct '22",
-    dateLabel: 'Oct 2022',
+    id: 'dec-2021',
+    label: "Dec 2021 (Reflation / Overheating)",
+    shortLabel: "Dec '21",
+    dateLabel: 'Dec 2021',
+    expectedRegime: 'Reflation / Late-Cycle',
+    narrative:
+      'Stimulus-fueled goods boom (Global PMI 54.3) colliding with supply bottlenecks & energy surge (US CPI 7.0%, +5.6 pp YoY impulse); central banks retired "transitory".',
+    values: {
+      'global-pmi': 54.3,
+      'us-pmi': 57.0,
+      'us-cfnai': 0.45,
+      'sg-sipmm-pmi': 50.7,
+      'us-core-pce': 5.0,
+      'us-infl-impulse': 5.6,
+      'us-5y5y': 2.26,
+      'sg-core-cpi': 2.1,
+    },
+  },
+  {
+    id: 'dec-2022',
+    label: "Dec 2022 (Stagflation Shock)",
+    shortLabel: "Dec '22",
+    dateLabel: 'Dec 2022',
     expectedRegime: 'Stagflation',
     narrative:
-      'Contractionary global PMIs (US 48.2, DM ex-US 47.5, SG SIPMM 49.7) colliding with multi-decade peak inflation (US Core PCE 5.2%, MAS Core CPI 5.1%).',
+      'Ukraine energy shock & steepest synchronized tightening in 40 years pushed Global PMI into contraction (48.2) while US CPI (6.5%) & MAS Core CPI (5.1%) stayed acutely restrictive.',
     values: {
-      'us-pmi': 48.2,
-      'us-cfnai': -0.15,
-      'dm-ex-us-pmi': 47.5,
+      'global-pmi': 48.2,
+      'us-pmi': 45.0,
+      'us-cfnai': -0.25,
       'sg-sipmm-pmi': 49.7,
-      'us-core-pce': 5.2,
-      'us-core-pce-3m': 4.8,
-      'us-5y5y': 2.38,
+      'us-core-pce': 4.9,
+      'us-infl-impulse': -0.5,
+      'us-5y5y': 2.28,
       'sg-core-cpi': 5.1,
     },
   },
@@ -656,6 +661,8 @@ export function formatIndicatorValue(
   switch (unit) {
     case '%':
       return `${fixed}%`;
+    case 'pp':
+      return `${fixed} pp`;
     case 'bps':
       return `${prefix}${Math.round(value)} bps`;
     case 'x':

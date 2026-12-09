@@ -20,7 +20,7 @@ import {
   parseImportedIndicatorPayload,
 } from './model';
 
-describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structural Engine)', () => {
+describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural Engine)', () => {
   it('clamps Z-scores strictly within [-2.5, 2.5]', () => {
     expect(clampZ(5.2)).toBe(2.5);
     expect(clampZ(-4.8)).toBe(-2.5);
@@ -51,21 +51,24 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
       expect(sum).toBeCloseTo(1.0, 6);
     }
 
-    const hyDef = REGIME_INDICATORS.find((d) => d.id === 'us-hy-oas')!;
-    expect(hyDef.scale).toBe('log');
-    expect(REGIME_INDICATORS.find((d) => d.id === 'sg-sipmm-pmi')).toBeDefined();
+    // All Growth PMI indicators center on the literal 50.0 expansion threshold
+    for (const id of ['global-pmi', 'us-pmi', 'sg-sipmm-pmi']) {
+      expect(REGIME_INDICATORS.find((d) => d.id === id)?.mean10Y).toBe(50.0);
+    }
+    expect(REGIME_INDICATORS.find((d) => d.id === 'us-infl-impulse')?.weight).toBe(0.45);
+    expect(REGIME_INDICATORS.find((d) => d.id === 'us-hy-oas')?.scale).toBe('log');
     expect(REGIME_INDICATORS.find((d) => d.id === 'sp500-op-margin')).toBeDefined();
     expect(REGIME_INDICATORS.find((d) => d.id === 'broad-usd')).toBeDefined();
     expect(REGIME_INDICATORS.every((d) => d.anchorBasis.length > 0)).toBe(true);
   });
 
   it('applies linear and log-normal polarity-adjusted Z-scoring accurately (matching Pillar 2A)', () => {
-    const bullish = computeIndicatorZScore(54.7, 51.5, 3.2, 1, 'linear');
+    const bullish = computeIndicatorZScore(53.0, 50.0, 3.0, 1, 'linear');
     expect(bullish.rawZ).toBeCloseTo(1.0, 4);
 
-    // Inverted inflation indicator against Fed 2.0% mandate
-    const hotInflation = computeIndicatorZScore(2.9, 2.0, 0.9, -1, 'linear');
-    expect(hotInflation.rawZ).toBeCloseTo(-1.0, 4);
+    // Negative CPI YoY impulse (disinflation) yields positive policy comfort Z
+    const disinflation = computeIndicatorZScore(-0.9, 0.0, 0.9, -1, 'linear');
+    expect(disinflation.rawZ).toBeCloseTo(1.0, 4);
 
     // Log-normal standardization on US HY OAS: polarity * ln(x / median) / sigma
     const hyTight = computeIndicatorZScore(368, 420, 0.35, -1, 'log');
@@ -78,16 +81,16 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
     expect(hyWide.rawZ).toBeLessThan(-1.9);
   });
 
-  it('computes calibrated Dec 5, 2026 baseline sub-scores and exports matching baseline constants', () => {
+  it('computes calibrated Late 2026 baseline sub-scores and exports matching baseline constants', () => {
     const out = computeRegimeFromIndicators();
-    expect(out.macroGrowthScore).toBe(71);
-    expect(out.inflationPolicyScore).toBe(22);
+    expect(out.macroGrowthScore).toBe(67);
+    expect(out.inflationPolicyScore).toBe(19);
     expect(out.microEarningsScore).toBe(77);
     expect(out.liquidityRealRatesScore).toBe(31);
-    expect(out.inflationPressureY).toBe(78);
+    expect(out.inflationPressureY).toBe(81);
     expect(out.activeRegime).toBe('Reflation / Late-Cycle');
     expect(out.hasOverrides).toBe(false);
-    expect(out.baselinePoint).toEqual({ x: 71, y: 78 });
+    expect(out.baselinePoint).toEqual({ x: 67, y: 81 });
 
     expect(BASELINE_GROWTH_SCORE).toBe(out.macroGrowthScore);
     expect(BASELINE_INFLATION_POLICY_SCORE).toBe(out.inflationPolicyScore);
@@ -95,33 +98,33 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
     expect(BASELINE_REGIME_OUTPUT.activeRegime).toBe('Reflation / Late-Cycle');
   });
 
-  it('validates all 4 multi-cycle historical anchor episodes in their exact textbook quadrants', () => {
+  it('validates all 4 multi-cycle 2020-2022 historical anchors in their exact textbook quadrants', () => {
     const out = computeRegimeFromIndicators();
     expect(out.historicalAnchors).toHaveLength(4);
     expect(REGIME_HISTORICAL_ANCHORS).toHaveLength(4);
-
-    const dec17 = out.historicalAnchors.find((a) => a.id === 'dec-2017')!;
-    expect(dec17.regime).toBe('Goldilocks');
-    expect(dec17.x).toBeGreaterThan(60);
-    expect(dec17.y).toBeLessThan(45);
 
     const apr20 = out.historicalAnchors.find((a) => a.id === 'apr-2020')!;
     expect(apr20.regime).toBe('Slowdown');
     expect(apr20.x).toBeLessThan(15);
     expect(apr20.y).toBeLessThan(30);
 
-    const jun21 = out.historicalAnchors.find((a) => a.id === 'jun-2021')!;
-    expect(jun21.regime).toBe('Reflation / Late-Cycle');
-    expect(jun21.x).toBeGreaterThan(75);
-    expect(jun21.y).toBeGreaterThan(70);
+    const dec20 = out.historicalAnchors.find((a) => a.id === 'dec-2020')!;
+    expect(dec20.regime).toBe('Goldilocks');
+    expect(dec20.x).toBeGreaterThan(65);
+    expect(dec20.y).toBeLessThan(35);
 
-    const oct22 = out.historicalAnchors.find((a) => a.id === 'oct-2022')!;
-    expect(oct22.regime).toBe('Stagflation');
-    expect(oct22.x).toBeLessThan(45);
-    expect(oct22.y).toBeGreaterThan(80);
+    const dec21 = out.historicalAnchors.find((a) => a.id === 'dec-2021')!;
+    expect(dec21.regime).toBe('Reflation / Late-Cycle');
+    expect(dec21.x).toBeGreaterThan(75);
+    expect(dec21.y).toBeGreaterThan(80);
+
+    const dec22 = out.historicalAnchors.find((a) => a.id === 'dec-2022')!;
+    expect(dec22.regime).toBe('Stagflation');
+    expect(dec22.x).toBeLessThan(40);
+    expect(dec22.y).toBeGreaterThan(70);
   });
 
-  it('builds the 5-milestone 3Y -> 2Y -> 1Y -> 6M -> Today trajectory consistently', () => {
+  it('reproduces the full 2023-2026 Goldilocks -> Reflation-Strain clockwise loop across the 3Y trajectory', () => {
     const out = computeRegimeFromIndicators();
     expect(out.trajectory).toHaveLength(5);
     expect(out.trajectory.map((pt) => pt.id)).toEqual([
@@ -131,13 +134,18 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
       '6m',
       'today',
     ]);
-    // 3Y Ago (Dec '23) exits post-hike Stagflation, 2Y Ago (Dec '24) cools, Today in Reflation / Late-Cycle
-    expect(out.trajectory[0].regime).toBe('Stagflation');
-    expect(out.trajectory[1].y).toBeLessThan(out.trajectory[0].y);
-    expect(out.trajectory[1].x).toBeGreaterThan(50);
+
+    // Dec 2023 (Immaculate Disinflation), Dec 2024 (Services Expansion), Dec 2025 (Equilibrium) -> all Goldilocks
+    expect(out.trajectory[0].regime).toBe('Goldilocks');
+    expect(out.trajectory[1].regime).toBe('Goldilocks');
+    expect(out.trajectory[2].regime).toBe('Goldilocks');
+
+    // Jun 2026 & Late 2026 -> Reflation / Late-Cycle rotating leftward toward Stagflation-Lite
+    expect(out.trajectory[3].regime).toBe('Reflation / Late-Cycle');
     expect(out.trajectory[4].regime).toBe('Reflation / Late-Cycle');
-    expect(out.trajectory[4].x).toBe(71);
-    expect(out.trajectory[4].y).toBe(78);
+    expect(out.velocity6M.dx).toBeLessThan(0);
+    expect(out.velocity6M.dy).toBeGreaterThan(0);
+    expect(out.velocity6M.summary).toContain('Stagflation watch');
   });
 
   it('produces soft regime probabilities that always sum strictly to 100%', () => {
@@ -155,23 +163,23 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
   });
 
   it('reacts deterministically to What-If indicator shocks while keeping Dec 5 baseline ghost intact', () => {
-    // Disinflation shock: US Core PCE drops to 1.8%, 3M SAAR to 1.6%, SG Core CPI to 1.4%
+    // Disinflation shock: CPI impulse turns negative (-0.8 pp) and Core PCE cools to 2.2%
     const disinflation = computeRegimeFromIndicators({
-      'us-core-pce': 1.8,
-      'us-core-pce-3m': 1.6,
-      'sg-core-cpi': 1.4,
+      'us-core-pce': 2.2,
+      'us-infl-impulse': -0.8,
+      'sg-core-cpi': 1.5,
     });
     expect(disinflation.hasOverrides).toBe(true);
     expect(disinflation.overrideCount).toBe(3);
     expect(disinflation.inflationPolicyScore).toBeGreaterThan(55);
     expect(disinflation.inflationPressureY).toBeLessThan(45);
     expect(disinflation.activeRegime).toBe('Goldilocks');
-    expect(disinflation.baselinePoint).toEqual({ x: 71, y: 78 });
+    expect(disinflation.baselinePoint).toEqual({ x: 67, y: 81 });
 
-    // Growth recession shock: US PMI drops to 44, DM ex-US PMI to 45, SG SIPMM PMI to 48.0
+    // Growth recession shock pushes Late 2026 over the Stagflation border
     const stagflation = computeRegimeFromIndicators({
-      'us-pmi': 44.0,
-      'dm-ex-us-pmi': 45.0,
+      'global-pmi': 47.0,
+      'us-pmi': 46.5,
       'sg-sipmm-pmi': 48.0,
     });
     expect(stagflation.macroGrowthScore).toBeLessThan(40);
@@ -180,13 +188,13 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
 
   it('parses both JSON (flat and nested) and CSV indicator import payloads with new IDs', () => {
     const flatJson = parseImportedIndicatorPayload(
-      '{"us-pmi": 51.2, "us-core-pce": 2.1, "broad-usd": 118.0}'
+      '{"global-pmi": 51.4, "us-infl-impulse": -0.7, "broad-usd": 118.0}'
     );
     expect(flatJson.error).toBeNull();
     expect(flatJson.matchedCount).toBe(3);
     expect(flatJson.values).toEqual({
-      'us-pmi': 51.2,
-      'us-core-pce': 2.1,
+      'global-pmi': 51.4,
+      'us-infl-impulse': -0.7,
       'broad-usd': 118.0,
     });
 
@@ -197,12 +205,12 @@ describe('Pillar 1 — Macro & Micro Regime Model (Upgraded 16-Indicator Structu
     expect(nestedJson.values['sg-sora']).toBe(1.85);
 
     const csv = parseImportedIndicatorPayload(
-      'id,value\nus-pmi,49.5\nus-core-pce-3m,1.8\nunknown-id,10'
+      'id,value\nglobal-pmi,49.5\nus-infl-impulse,-1.2\nunknown-id,10'
     );
     expect(csv.error).toBeNull();
     expect(csv.matchedCount).toBe(2);
     expect(csv.unknownKeys).toEqual(['unknown-id']);
-    expect(csv.values).toEqual({ 'us-pmi': 49.5, 'us-core-pce-3m': 1.8 });
+    expect(csv.values).toEqual({ 'global-pmi': 49.5, 'us-infl-impulse': -1.2 });
 
     const invalid = parseImportedIndicatorPayload('{bad json');
     expect(invalid.error).toBeTruthy();

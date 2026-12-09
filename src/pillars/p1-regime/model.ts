@@ -535,7 +535,7 @@ export function computeRegimeFromIndicators(
     regime: activeRegime,
     narrative: hasOverrides
       ? `Simulated What-If regime (${overrideCount} indicator${overrideCount > 1 ? 's' : ''} adjusted vs. Dec 5 baseline).`
-      : 'Late-cycle reflation: resilient US/DM/SG PMIs and strong forward EPS (+15.8%) offset by sticky >3% US Core PCE & tight real TIPS.',
+      : 'Reflation-Strain / Stagflation-Lite watch: AI/tech capex holds Global PMI in expansion (52.4) while energy-shock inflation (+1.0 pp YoY impulse) rotates regime leftward.',
   };
 
   const trajectory: QuadrantPoint[] = [...historicalPoints, todayPoint];

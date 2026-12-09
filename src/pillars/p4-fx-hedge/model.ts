@@ -24,6 +24,9 @@ import {
 
 export type FxPair = 'USD/SGD' | 'AUD/SGD';
 
+/** Estimated extra annualized bid-ask friction from rolling 3M FX forwards 4x/year vs. a single 1Y lock-in */
+export const ROLL_3M_FRICTION_BPS = 3;
+
 export interface HedgeReturnBreakdown {
   pair: FxPair;
   tenor: FxTenor;
@@ -58,7 +61,7 @@ export interface TenorHedgePoint extends HedgeReturnBreakdown {
   foreignInputKey: OisInputKey;
   soraInputKey: OisInputKey;
   basisInputKey: OisInputKey;
-  /** Raw per-tenor base/override values before parallel curve shifts */
+  /** Direct per-tenor quote values displayed & edited in Sub-Section 4B */
   rawForeignOisPct: number;
   rawSoraOisPct: number;
   rawBasisBps: number;
@@ -74,8 +77,10 @@ export type TenorExecutionRecommendation =
 
 export interface TenorExecutionSignal {
   pair: FxPair;
-  /** Annualized bps advantage of locking 1Y forward vs. rolling 3M forward (+ = 1Y cheaper) */
+  /** Net annualized bps advantage of locking 1Y forward vs. rolling 3M (incl. 3 bps 3M roll bid-ask friction) */
   lockIn1yVsRoll3mBps: number;
+  /** Raw CIP curve spread before 3M roll friction (1Y minus 3M in bps) */
+  rawCurveDiffBps: number;
   recommendation: TenorExecutionRecommendation;
   tone: 'emerald' | 'amber' | 'slate';
   rationale: string;
@@ -119,15 +124,6 @@ export interface PairMonthlyTrend {
   statsByTenor: Record<FxTenor, TenorTrendStats>;
 }
 
-export interface MasSneerSignal {
-  bandPositionPct: number;
-  bandLabel: string;
-  bandTone: 'emerald' | 'slate' | 'amber';
-  equityHedgeRatioPct: number;
-  equityHedgeGuidance: string;
-  fiPrivateCreditGuidance: string;
-}
-
 export interface HedgedYieldRow {
   assetId: string;
   label: string;
@@ -142,21 +138,62 @@ export interface HedgedYieldRow {
   fxBreakEvenDeprecPct: number;
 }
 
-export interface ParallelShiftSummary {
-  sofrBps: number;
-  rbaBps: number;
-  soraBps: number;
-  basisBps: number;
+export type QuickCurveShockId =
+  | 'fed-cut-50'
+  | 'fed-hike-50'
+  | 'usd-squeeze-60'
+  | 'rba-cut-50';
+
+export interface QuickCurveShockPreset {
+  id: QuickCurveShockId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  tone: 'emerald' | 'amber' | 'rose' | 'blue';
 }
+
+export const QUICK_CURVE_SHOCK_PRESETS: readonly QuickCurveShockPreset[] = [
+  {
+    id: 'fed-cut-50',
+    label: 'Fed −50 bps (0.55× SORA)',
+    shortLabel: 'Fed −50 bps (0.55× SORA)',
+    description:
+      'Shifts 1M–1Y SOFR OIS by −50 bps and SORA OIS by −28 bps (0.55× MAS pass-through).',
+    tone: 'emerald',
+  },
+  {
+    id: 'fed-hike-50',
+    label: 'Fed +50 bps (0.55× SORA)',
+    shortLabel: 'Fed +50 bps (0.55× SORA)',
+    description:
+      'Shifts 1M–1Y SOFR OIS by +50 bps and SORA OIS by +28 bps (0.55× MAS pass-through).',
+    tone: 'amber',
+  },
+  {
+    id: 'usd-squeeze-60',
+    label: 'USD Squeeze (−60 bps Basis)',
+    shortLabel: 'USD Squeeze (−60 bps Basis)',
+    description:
+      'Widens 1M–1Y USD/SGD cross-currency basis by −60 bps, spiking Pillar 2A Funding Stress.',
+    tone: 'rose',
+  },
+  {
+    id: 'rba-cut-50',
+    label: 'RBA −50 bps',
+    shortLabel: 'RBA −50 bps',
+    description: 'Shifts 1M–1Y AUD RBA OIS by −50 bps, easing AUD/SGD hedge drag.',
+    tone: 'blue',
+  },
+] as const;
 
 export interface FxModelOutput {
   activeTenor: FxTenor;
-  /** Spot policy reference rates (synced with Pillar 3 floating SOFR+spread & SG curve roll) */
+  /** Live spot reference rates derived directly from 4B 1M OIS curve deltas (synced to Pillar 3) */
   spotSofrPct: number;
   spotRbaPct: number;
   spotSoraPct: number;
-  spotBasisBps: number;
-  parallelShiftsBps: ParallelShiftSummary;
+  /** Widening of active-tenor USD/SGD basis beyond Dec 5 baseline (<= 0 bps; wired to Pillar 2A Funding Stress) */
+  activeUsdBasisDeltaBps: number;
   oisOverrideCount: number;
   hasOisOverrides: boolean;
   usdSgd: HedgeReturnBreakdown;
@@ -167,13 +204,13 @@ export interface FxModelOutput {
   audExecution: TenorExecutionSignal;
   usdMonthlyTrend: PairMonthlyTrend;
   audMonthlyTrend: PairMonthlyTrend;
-  sneer: MasSneerSignal;
   sg10yBenchmarkPct: number;
 }
 
 /**
- * Exact Compounding CIP Hedge Return (Foreign -> SGD) for any tenor T (in years):
- *   h_period(T) = ((1 + r_SORA_OIS(T) * T) / (1 + r_Foreign_OIS(T) * T) - 1) + (basisBps(T) / 10000) * T
+ * Exact Compounding CIP Hedge Return (Foreign -> SGD) for any tenor T (in years)
+ * with cross-currency basis placed inside the domestic SGD numerator:
+ *   h_period(T) = (1 + (r_SORA_OIS(T) + basis(T)) * T) / (1 + r_Foreign_OIS(T) * T) - 1
  *   h_ann(T)    = (h_period(T) / T) * 100
  * Returns value in percentage points p.a. (e.g., -2.37 means -2.37% p.a.).
  */
@@ -185,9 +222,9 @@ export function computeExactCipHedgeReturnPct(
 ): number {
   const rSora = soraPct / 100;
   const rForeign = foreignRatePct / 100;
+  const b = basisBps / 10000;
   const t = Math.max(1 / 365, yearFraction);
-  const periodDecimal =
-    (1 + rSora * t) / (1 + rForeign * t) - 1 + (basisBps / 10000) * t;
+  const periodDecimal = (1 + (rSora + b) * t) / (1 + rForeign * t) - 1;
   return (periodDecimal / t) * 100;
 }
 
@@ -225,6 +262,54 @@ function resolveRawOisValue(
 }
 
 /**
+ * Builds direct per-tenor OIS overrides for the compact 1-line Quick Curve Shock presets in 4B.
+ * Every preset writes explicit (1M, 3M, 6M, 1Y) values relative to the Dec 5 baseline so 4B stays
+ * the single source of truth.
+ */
+export function buildQuickCurveShockOverrides(
+  presetId: QuickCurveShockId
+): Record<string, number> {
+  const values: Record<string, number> = {};
+
+  for (const quote of FX_OIS_CURVE_DEC2026) {
+    if (presetId === 'fed-cut-50') {
+      const sofrKey = getOisInputKey('sofr', quote.tenor);
+      const soraKey = getOisInputKey('sora', quote.tenor);
+      values[sofrKey] = clampOisValue(
+        sofrKey,
+        Number((quote.sofrOisPct - 0.5).toFixed(2))
+      );
+      values[soraKey] = clampOisValue(
+        soraKey,
+        Number((quote.soraOisPct - 0.28).toFixed(2))
+      );
+    } else if (presetId === 'fed-hike-50') {
+      const sofrKey = getOisInputKey('sofr', quote.tenor);
+      const soraKey = getOisInputKey('sora', quote.tenor);
+      values[sofrKey] = clampOisValue(
+        sofrKey,
+        Number((quote.sofrOisPct + 0.5).toFixed(2))
+      );
+      values[soraKey] = clampOisValue(
+        soraKey,
+        Number((quote.soraOisPct + 0.28).toFixed(2))
+      );
+    } else if (presetId === 'usd-squeeze-60') {
+      const basisKey = getOisInputKey('usd-basis', quote.tenor);
+      values[basisKey] = clampOisValue(basisKey, quote.usdSgdBasisBps - 60);
+    } else if (presetId === 'rba-cut-50') {
+      const rbaKey = getOisInputKey('rba', quote.tenor);
+      values[rbaKey] = clampOisValue(
+        rbaKey,
+        Number((quote.rbaOisPct - 0.5).toFixed(2))
+      );
+    }
+  }
+
+  return values;
+}
+
+/**
  * Computes a single forward tenor point directly from explicit tenor OIS rates and basis.
  */
 export function computeTenorCipPoint(params: {
@@ -234,9 +319,6 @@ export function computeTenorCipPoint(params: {
   foreignRatePct: number;
   soraPct: number;
   basisBps: number;
-  rawForeignOisPct: number;
-  rawSoraOisPct: number;
-  rawBasisBps: number;
   foreignOverridden: boolean;
   soraOverridden: boolean;
   basisOverridden: boolean;
@@ -248,9 +330,6 @@ export function computeTenorCipPoint(params: {
     foreignRatePct,
     soraPct,
     basisBps,
-    rawForeignOisPct,
-    rawSoraOisPct,
-    rawBasisBps,
     foreignOverridden,
     soraOverridden,
     basisOverridden,
@@ -297,9 +376,9 @@ export function computeTenorCipPoint(params: {
       pair === 'USD/SGD' ? 'usd-basis' : 'aud-basis',
       quote.tenor
     ),
-    rawForeignOisPct,
-    rawSoraOisPct,
-    rawBasisBps,
+    rawForeignOisPct: foreignRatePct,
+    rawSoraOisPct: soraPct,
+    rawBasisBps: basisBps,
     foreignOverridden,
     soraOverridden,
     basisOverridden,
@@ -307,12 +386,12 @@ export function computeTenorCipPoint(params: {
 }
 
 /**
- * Builds the explicit (1M, 3M, 6M, 1Y) CIP forward curve directly from each tenor's
- * observable OIS rates & cross-currency basis (plus per-tenor overrides & optional parallel shifts).
+ * Builds the explicit (1M, 3M, 6M, 1Y) CIP forward curve directly from FX_OIS_CURVE_DEC2026
+ * plus direct per-tenor overrides (oisCurveOverrides) — single source of truth with zero
+ * competing parallel-shift overlays.
  */
 export function computePairCipCurve(
   pair: FxPair,
-  fx: FxParameters,
   oisCurveOverrides: Record<string, number> = {},
   spot?: number
 ): TenorHedgePoint[] {
@@ -322,11 +401,6 @@ export function computePairCipCurve(
       ? BASELINE_ANCHORS.usdSgdSpot
       : BASELINE_ANCHORS.audSgdSpot);
 
-  const foreignShiftPct =
-    pair === 'USD/SGD' ? fx.sofr - DEFAULT_FX.sofr : fx.rba - DEFAULT_FX.rba;
-  const soraShiftPct = fx.sora - DEFAULT_FX.sora;
-  const basisShiftBps = fx.basisBps - DEFAULT_FX.basisBps;
-
   return FX_OIS_CURVE_DEC2026.map((quote) => {
     const foreignKey = getOisInputKey(pair === 'USD/SGD' ? 'sofr' : 'rba', quote.tenor);
     const soraKey = getOisInputKey('sora', quote.tenor);
@@ -335,37 +409,27 @@ export function computePairCipCurve(
       quote.tenor
     );
 
-    const rawForeign = resolveRawOisValue(foreignKey, oisCurveOverrides);
-    const rawSora = resolveRawOisValue(soraKey, oisCurveOverrides);
-    const rawBasis = resolveRawOisValue(basisKey, oisCurveOverrides);
-
-    const foreignRatePct = Math.max(
-      0,
-      Number((rawForeign.value + foreignShiftPct).toFixed(4))
-    );
-    const soraPct = Math.max(0, Number((rawSora.value + soraShiftPct).toFixed(4)));
-    const basisBps = Math.round(rawBasis.value + basisShiftBps);
+    const resolvedForeign = resolveRawOisValue(foreignKey, oisCurveOverrides);
+    const resolvedSora = resolveRawOisValue(soraKey, oisCurveOverrides);
+    const resolvedBasis = resolveRawOisValue(basisKey, oisCurveOverrides);
 
     return computeTenorCipPoint({
       pair,
       spot: effectiveSpot,
       quote,
-      foreignRatePct,
-      soraPct,
-      basisBps,
-      rawForeignOisPct: rawForeign.value,
-      rawSoraOisPct: rawSora.value,
-      rawBasisBps: rawBasis.value,
-      foreignOverridden: rawForeign.isOverridden,
-      soraOverridden: rawSora.isOverridden,
-      basisOverridden: rawBasis.isOverridden,
+      foreignRatePct: Number(resolvedForeign.value.toFixed(4)),
+      soraPct: Number(resolvedSora.value.toFixed(4)),
+      basisBps: Math.round(resolvedBasis.value),
+      foreignOverridden: resolvedForeign.isOverridden,
+      soraOverridden: resolvedSora.isOverridden,
+      basisOverridden: resolvedBasis.isOverridden,
     });
   });
 }
 
 /**
- * Compares 1Y lock-in hedge return vs. rolling 3M forwards to emit an actionable
- * CIO tenor execution signal.
+ * Compares 1Y lock-in hedge return vs. rolling 3M forwards (accounting for 3 bps p.a.
+ * extra bid-ask friction from 4x/year 3M rolls) to emit a CIO tenor execution signal.
  */
 export function computeTenorExecutionSignal(
   pair: FxPair,
@@ -373,38 +437,42 @@ export function computeTenorExecutionSignal(
 ): TenorExecutionSignal {
   const p3m = curve.find((p) => p.tenor === '3M') ?? curve[0];
   const p1y = curve.find((p) => p.tenor === '1Y') ?? curve[curve.length - 1];
-  const diffBps = Math.round((p1y.exactReturnPct - p3m.exactReturnPct) * 100);
+  const rawCurveDiffBps = Math.round((p1y.exactReturnPct - p3m.exactReturnPct) * 100);
+  const netDiffBps = rawCurveDiffBps + ROLL_3M_FRICTION_BPS;
 
-  if (diffBps >= 8) {
+  if (netDiffBps >= 8) {
     return {
       pair,
-      lockIn1yVsRoll3mBps: diffBps,
+      lockIn1yVsRoll3mBps: netDiffBps,
+      rawCurveDiffBps,
       recommendation: 'Lock 1Y Forward',
       tone: 'emerald',
-      rationale: `1Y saves +${diffBps} bps p.a. vs. 3M roll via lower 1Y OIS pricing & longer compounding relief.`,
+      rationale: `1Y saves +${netDiffBps} bps p.a. vs. 3M roll (incl. ${ROLL_3M_FRICTION_BPS} bps 3M roll friction) via lower 1Y OIS & compounding relief.`,
     };
   }
 
-  if (diffBps <= -8) {
+  if (netDiffBps <= -8) {
     return {
       pair,
-      lockIn1yVsRoll3mBps: diffBps,
+      lockIn1yVsRoll3mBps: netDiffBps,
+      rawCurveDiffBps,
       recommendation: 'Roll 3M Forward',
       tone: 'amber',
       rationale: `3M roll saves +${Math.abs(
-        diffBps
-      )} bps p.a. vs. 1Y lock-in as higher 1Y OIS or wider 1Y basis steepens back-end drag.`,
+        netDiffBps
+      )} bps p.a. net vs. 1Y lock-in (incl. ${ROLL_3M_FRICTION_BPS} bps 3M roll friction) as back-end OIS/basis steepens drag.`,
     };
   }
 
   return {
     pair,
-    lockIn1yVsRoll3mBps: diffBps,
+    lockIn1yVsRoll3mBps: netDiffBps,
+    rawCurveDiffBps,
     recommendation: 'Tenor Neutral',
     tone: 'slate',
-    rationale: `1Y vs. 3M spread (${
-      diffBps >= 0 ? '+' : ''
-    }${diffBps} bps) is within ±8 bps; match hedge tenor to cashflow/rebalance cadence.`,
+    rationale: `1Y vs. 3M net spread (${
+      netDiffBps >= 0 ? '+' : ''
+    }${netDiffBps} bps, incl. ${ROLL_3M_FRICTION_BPS} bps 3M roll friction) is within ±8 bps; match hedge tenor to cashflow cadence.`,
   };
 }
 
@@ -585,41 +653,6 @@ export function parseImportedOisPayload(rawText: string): {
   return { values: parsed, error: null };
 }
 
-export function computeMasSneerOverlay(sneerBandPct: number): MasSneerSignal {
-  const clamped = Math.max(-2.0, Math.min(2.0, sneerBandPct));
-
-  // Near top of MAS band (+2.0%), SGD appreciation room is capped -> lower equity hedge (0%).
-  // Near bottom of MAS band (-2.0%), SGD rebound risk is highest -> higher equity hedge (50%).
-  const equityHedgeRatioPct = Math.max(
-    0,
-    Math.min(50, Math.round(25 - clamped * 12.5))
-  );
-
-  let bandLabel: string;
-  let bandTone: MasSneerSignal['bandTone'];
-  if (clamped >= 0.4) {
-    bandLabel = `Upper Half (+${clamped.toFixed(1)}%)`;
-    bandTone = 'emerald';
-  } else if (clamped <= -0.4) {
-    bandLabel = `Lower Half (${clamped.toFixed(1)}%)`;
-    bandTone = 'amber';
-  } else {
-    bandLabel = `Mid-Band (${clamped >= 0 ? '+' : ''}${clamped.toFixed(1)}%)`;
-    bandTone = 'slate';
-  }
-
-  const equityHedgeGuidance = `${equityHedgeRatioPct}% Dynamic (0–50% Band)`;
-
-  return {
-    bandPositionPct: clamped,
-    bandLabel,
-    bandTone,
-    equityHedgeRatioPct,
-    equityHedgeGuidance,
-    fiPrivateCreditGuidance: '90–100% Hedged',
-  };
-}
-
 function toBreakdown(point: TenorHedgePoint): HedgeReturnBreakdown {
   return {
     pair: point.pair,
@@ -639,8 +672,14 @@ function toBreakdown(point: TenorHedgePoint): HedgeReturnBreakdown {
   };
 }
 
+/**
+ * Computes the complete Pillar 4 multi-tenor CIP state solely from FX_OIS_CURVE_DEC2026
+ * plus direct 4B per-tenor overrides (oisCurveOverrides).
+ * Accepts optional legacy `_fx` first argument for call-site ergonomics while deriving all
+ * spot reference rates and P2A basis stress directly from 4B.
+ */
 export function computeFxHedgeState(
-  fx: FxParameters,
+  _fx: FxParameters = DEFAULT_FX,
   sg10yBenchmarkPct: number = BASELINE_ANCHORS.sg10y,
   activeTenor: FxTenor = DEFAULT_FX_TENOR,
   oisCurveOverrides: Record<string, number> = {}
@@ -648,13 +687,11 @@ export function computeFxHedgeState(
   const normalizedTenor = normalizeFxTenor(activeTenor);
   const usdSgdCurve = computePairCipCurve(
     'USD/SGD',
-    fx,
     oisCurveOverrides,
     BASELINE_ANCHORS.usdSgdSpot
   );
   const audSgdCurve = computePairCipCurve(
     'AUD/SGD',
-    fx,
     oisCurveOverrides,
     BASELINE_ANCHORS.audSgdSpot
   );
@@ -665,6 +702,34 @@ export function computeFxHedgeState(
   const activeAud =
     audSgdCurve.find((p) => p.tenor === normalizedTenor) ??
     audSgdCurve[audSgdCurve.length - 1];
+
+  // Derive spot SOFR/RBA/SORA directly from 4B 1M OIS deltas so editing/importing in 4B
+  // automatically updates Pillar 3 floating Private Credit & SG 10Y curve roll.
+  const base1m = FX_OIS_CURVE_DEC2026[0];
+  const usd1m = usdSgdCurve[0];
+  const aud1m = audSgdCurve[0];
+  const spotSofrPct = Math.max(
+    0,
+    Number((DEFAULT_FX.sofr + (usd1m.foreignRatePct - base1m.sofrOisPct)).toFixed(4))
+  );
+  const spotRbaPct = Math.max(
+    0,
+    Number((DEFAULT_FX.rba + (aud1m.foreignRatePct - base1m.rbaOisPct)).toFixed(4))
+  );
+  const spotSoraPct = Math.max(
+    0,
+    Number((DEFAULT_FX.sora + (usd1m.soraPct - base1m.soraOisPct)).toFixed(4))
+  );
+
+  // Derive USD/SGD cross-currency basis stress directly from 4B widening beyond Dec 5 baseline
+  // on the active tenor (negative bps = funding squeeze wired directly to Pillar 2A).
+  const activeQuote =
+    FX_OIS_CURVE_DEC2026.find((q) => q.tenor === activeUsd.tenor) ??
+    FX_OIS_CURVE_DEC2026[FX_OIS_CURVE_DEC2026.length - 1];
+  const activeUsdBasisDeltaBps = Math.min(
+    0,
+    activeUsd.basisBps - activeQuote.usdSgdBasisBps
+  );
 
   const oisOverrideCount = Object.entries(oisCurveOverrides).filter(([k, val]) => {
     const key = k as OisInputKey;
@@ -677,16 +742,10 @@ export function computeFxHedgeState(
 
   return {
     activeTenor: activeUsd.tenor,
-    spotSofrPct: fx.sofr,
-    spotRbaPct: fx.rba,
-    spotSoraPct: fx.sora,
-    spotBasisBps: fx.basisBps,
-    parallelShiftsBps: {
-      sofrBps: Math.round((fx.sofr - DEFAULT_FX.sofr) * 100),
-      rbaBps: Math.round((fx.rba - DEFAULT_FX.rba) * 100),
-      soraBps: Math.round((fx.sora - DEFAULT_FX.sora) * 100),
-      basisBps: Math.round(fx.basisBps - DEFAULT_FX.basisBps),
-    },
+    spotSofrPct,
+    spotRbaPct,
+    spotSoraPct,
+    activeUsdBasisDeltaBps,
     oisOverrideCount,
     hasOisOverrides: oisOverrideCount > 0,
     usdSgd: toBreakdown(activeUsd),
@@ -697,7 +756,6 @@ export function computeFxHedgeState(
     audExecution: computeTenorExecutionSignal('AUD/SGD', audSgdCurve),
     usdMonthlyTrend: computeMonthlyHedgeTrend('USD/SGD', usdSgdCurve),
     audMonthlyTrend: computeMonthlyHedgeTrend('AUD/SGD', audSgdCurve),
-    sneer: computeMasSneerOverlay(fx.sneerBandPct),
     sg10yBenchmarkPct,
   };
 }
@@ -712,6 +770,11 @@ export function getHedgeReturnForCurrency(
   return 0;
 }
 
+/**
+ * Exact multiplicative principal + coupon FX-hedged yield:
+ *   y_hedged = (1 + y_local) * (1 + h_CIP) - 1
+ * Avoids the +14 to +21 bps additive overstatement on foreign IG/HY/Private Credit yields.
+ */
 export function computeAssetHedgedYield(
   localYieldPct: number | null,
   ccy: CurrencyCode,
@@ -726,7 +789,10 @@ export function computeAssetHedgedYield(
 } | null {
   if (localYieldPct === null) return null;
   const hedgeReturnPct = getHedgeReturnForCurrency(ccy, fxState);
-  const hedgedYieldPct = localYieldPct + hedgeReturnPct;
+  const hedgedYieldPct =
+    ccy === 'SGD'
+      ? localYieldPct
+      : ((1 + localYieldPct / 100) * (1 + hedgeReturnPct / 100) - 1) * 100;
   const pickupVsSg10yBps = Math.round(
     (hedgedYieldPct - fxState.sg10yBenchmarkPct) * 100
   );
@@ -752,7 +818,7 @@ const CHART_YIELD_ASSET_ORDER: Array<{ id: string; shortLabel: string }> = [
 /**
  * Resolves the live local yield for a yield-bearing asset, honoring any Pillar 3
  * indicator What-If overrides (e.g., ig-yield, sg10y-yield) and live floating
- * SOFR + spread pricing for Senior Direct Lending (pc-sdl).
+ * SOFR + spread pricing for Senior Direct Lending (pc-sdl) driven by 4B.
  */
 export function resolveEffectiveAssetLocalYield(
   asset: AssetDefinition,

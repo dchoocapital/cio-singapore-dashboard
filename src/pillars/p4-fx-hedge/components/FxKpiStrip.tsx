@@ -24,9 +24,14 @@ export function FxKpiStrip({ fxState }: FxKpiStripProps) {
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="font-semibold text-slate-700">
-          Sub-Section 4A • Spot, {activeTenor} Forward Points &amp; Exact Compounding CIP Hedge Cost
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-slate-700">
+            Sub-Section 4A • Spot, {activeTenor} Forward Points &amp; Exact Compounding CIP Hedge Cost
+          </span>
+          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 tabular-nums">
+            As of {BASELINE_ANCHORS.asOf}
+          </span>
+        </div>
         <button
           type="button"
           onClick={toggleLinearBreakdown}

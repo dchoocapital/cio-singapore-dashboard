@@ -29,7 +29,6 @@ const RORO_PILL_STYLES: Record<DerivedCioState['roro']['tone'], string> = {
 };
 
 export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
-  const fx = useCioStore((s) => s.fx);
   const saveSnapshot = useCioStore((s) => s.saveSnapshot);
   const setBriefModalOpen = useCioStore((s) => s.setBriefModalOpen);
 
@@ -83,7 +82,7 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
               </span>
               <span
                 data-testid="hdr-hedge-pill"
-                title={`USD/SGD ${activeTenor} Fwd ${derived.fxState.usdSgd.forwardOutright.toFixed(4)} (${usdPips >= 0 ? '+' : ''}${usdPips} pips) | MAS S$NEER Eq Hedge: ${derived.fxState.sneer.equityHedgeRatioPct}%`}
+                title={`USD/SGD ${activeTenor} Fwd ${derived.fxState.usdSgd.forwardOutright.toFixed(4)} (${usdPips >= 0 ? '+' : ''}${usdPips} pips) | B/E Spot ${derived.fxState.usdSgd.breakEvenSpot.toFixed(4)}`}
                 className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-200 border border-slate-700 font-medium"
               >
                 USD/SGD {activeTenor} Hedge: {usdRetLabel}
@@ -142,7 +141,7 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-slate-400">SOFR / SORA</span>
             <span className="font-semibold text-white">
-              {fx.sofr.toFixed(2)}% / {fx.sora.toFixed(2)}%
+              {derived.fxState.spotSofrPct.toFixed(2)}% / {derived.fxState.spotSoraPct.toFixed(2)}%
             </span>
           </div>
           <span className="text-slate-700">|</span>

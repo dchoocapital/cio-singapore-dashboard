@@ -129,7 +129,7 @@ export function HedgedYieldChart({
     <div className="flex flex-col justify-between h-full space-y-3">
       <div>
         <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-          Sub-Section 4E • Local Yield vs. Exact CIP ({activeTenor}) SGD-Hedged Yield (Benchmark: SG 10Y SGS {sg10yBenchmarkPct.toFixed(2)}%)
+          Sub-Section 4D • Local Yield vs. Exact Multiplicative CIP ({activeTenor}) SGD-Hedged Yield (Benchmark: SG 10Y SGS {sg10yBenchmarkPct.toFixed(2)}%)
         </h3>
         <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
           AU 10Y ({auRow ? auRow.localYieldPct.toFixed(2) : '4.86'}% local) drops to{' '}

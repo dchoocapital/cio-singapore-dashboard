@@ -1,12 +1,11 @@
 import { RotateCcw } from 'lucide-react';
-import { DEFAULT_FX } from '../../data/baselineDec2026';
+import { BASELINE_ANCHORS } from '../../data/baselineDec2026';
 import { DEFAULT_FX_TENOR, FX_TENORS } from '../../data/fxCurveDec2026';
 import { useCioStore, type SubSectionState } from '../../store/cioStore';
 import { CipTermCurveCard } from './components/CipTermCurveCard';
 import { FxKpiStrip } from './components/FxKpiStrip';
 import { HedgeCostTrendCard } from './components/HedgeCostTrendCard';
 import { HedgedYieldChart } from './components/HedgedYieldChart';
-import { RateSimulatorPanel } from './components/RateSimulatorPanel';
 import type { FxModelOutput, HedgedYieldRow } from './model';
 
 interface Pillar4FxHedgeProps {
@@ -19,34 +18,33 @@ const P4_SUBS: Array<{ id: SubSectionState['p4']; label: string }> = [
   { id: 'kpi', label: '4A KPI Strip' },
   { id: 'curve', label: '4B OIS Curve & Fwd Pts' },
   { id: 'trend', label: '4C 12M Monthly Trend' },
-  { id: 'simulator', label: '4D Parallel Sim' },
-  { id: 'chart', label: '4E Hedged Yield' },
+  { id: 'chart', label: '4D Hedged Yield' },
 ];
 
 export function Pillar4FxHedge({
   fxState,
   hedgedYieldRows,
 }: Pillar4FxHedgeProps) {
-  const subView = useCioStore((s) => s.subSections.p4);
+  const rawSubView = useCioStore((s) => s.subSections.p4);
   const setSubSection = useCioStore((s) => s.setSubSection);
-  const fx = useCioStore((s) => s.fx);
   const activeTenor = useCioStore((s) => s.activeTenor);
   const setFxTenor = useCioStore((s) => s.setFxTenor);
   const resetFx = useCioStore((s) => s.resetFx);
 
-  const isModified =
-    activeTenor !== DEFAULT_FX_TENOR ||
-    fxState.hasOisOverrides ||
-    Math.abs(fx.sofr - DEFAULT_FX.sofr) > 1e-6 ||
-    Math.abs(fx.rba - DEFAULT_FX.rba) > 1e-6 ||
-    Math.abs(fx.sora - DEFAULT_FX.sora) > 1e-6 ||
-    fx.basisBps !== DEFAULT_FX.basisBps ||
-    Math.abs(fx.sneerBandPct - DEFAULT_FX.sneerBandPct) > 1e-6;
+  // Gracefully fallback any legacy persisted 'simulator' tab to 'all'
+  const subView: SubSectionState['p4'] =
+    rawSubView === 'kpi' ||
+    rawSubView === 'curve' ||
+    rawSubView === 'trend' ||
+    rawSubView === 'chart'
+      ? rawSubView
+      : 'all';
+
+  const isModified = activeTenor !== DEFAULT_FX_TENOR || fxState.hasOisOverrides;
 
   const showKpi = subView === 'all' || subView === 'kpi';
   const showCurve = subView === 'all' || subView === 'curve';
   const showTrend = subView === 'all' || subView === 'trend';
-  const showSim = subView === 'all' || subView === 'simulator';
   const showChart = subView === 'all' || subView === 'chart';
 
   return (
@@ -61,6 +59,12 @@ export function Pillar4FxHedge({
               <h2 className="text-sm font-semibold text-slate-900">
                 Currency &amp; Multi-Tenor FX Hedge Cost Monitor (SGD Base Investor Lens)
               </h2>
+              <span
+                data-testid="p4-snapshot-badge"
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 tabular-nums"
+              >
+                Snapshot As Of: {BASELINE_ANCHORS.asOf}
+              </span>
               {isModified && (
                 <span
                   data-testid="p4-modified-badge"
@@ -72,7 +76,7 @@ export function Pillar4FxHedge({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Direct (1M, 3M, 6M, 1Y) OIS CIP hedge cost &amp; 12-month monthly trend for USD/SGD &amp; AUD/SGD, synced live to Pillar 2 Carry Watch &amp; Funding Stress, Pillar 3 SGD-hedged yields, and CIO Brief.
+              Direct (1M, 3M, 6M, 1Y) OIS CIP hedge cost, exact multiplicative SGD-hedged yields &amp; 12-month trend — single source of truth in 4B synced live to Pillar 2A Funding Stress, Pillar 3 yields, and CIO Brief.
             </p>
           </div>
 
@@ -138,22 +142,13 @@ export function Pillar4FxHedge({
 
       {showTrend && <HedgeCostTrendCard fxState={fxState} />}
 
-      {(showSim || showChart) && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
-          {showSim && (
-            <div className={showChart ? 'lg:col-span-4' : 'lg:col-span-12'}>
-              <RateSimulatorPanel fxState={fxState} />
-            </div>
-          )}
-          {showChart && (
-            <div className={showSim ? 'lg:col-span-8' : 'lg:col-span-12'}>
-              <HedgedYieldChart
-                rows={hedgedYieldRows}
-                sg10yBenchmarkPct={fxState.sg10yBenchmarkPct}
-                activeTenor={fxState.activeTenor}
-              />
-            </div>
-          )}
+      {showChart && (
+        <div className="pt-1">
+          <HedgedYieldChart
+            rows={hedgedYieldRows}
+            sg10yBenchmarkPct={fxState.sg10yBenchmarkPct}
+            activeTenor={fxState.activeTenor}
+          />
         </div>
       )}
     </section>

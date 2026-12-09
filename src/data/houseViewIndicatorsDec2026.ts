@@ -598,7 +598,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalDecimals: 0,
     evalSigned: true,
     currentValue: 5.92,
-    mean10Y: 40,
+    mean10Y: 28, // Multiplicative 10Y avg SGD-hedged IG pickup (~12 bps below naive additive 40 bps mean)
     std10Y: 55,
     polarity: 1,
     weight: 1.0,

@@ -7,13 +7,19 @@ import {
   TrendingDown,
   TrendingUp,
   Upload,
+  Zap,
 } from 'lucide-react';
+import { BASELINE_ANCHORS } from '../../../data/baselineDec2026';
 import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
 import { useCioStore } from '../../../store/cioStore';
 import {
+  buildQuickCurveShockOverrides,
   parseImportedOisPayload,
+  QUICK_CURVE_SHOCK_PRESETS,
   type FxModelOutput,
   type FxPair,
+  type QuickCurveShockId,
+  type QuickCurveShockPreset,
   type TenorExecutionSignal,
 } from '../model';
 
@@ -33,13 +39,21 @@ const EXEC_PILL: Record<TenorExecutionSignal['tone'], string> = {
   slate: 'bg-slate-700 text-white',
 };
 
+const SHOCK_BTN_TONE: Record<QuickCurveShockPreset['tone'], string> = {
+  emerald:
+    'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
+  amber: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100',
+  rose: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100',
+  blue: 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100',
+};
+
 const SAMPLE_OIS_IMPORT = `{
-  "sofr-1m": 3.85,
-  "sofr-3m": 3.72,
-  "sofr-6m": 3.58,
-  "sofr-1y": 3.40,
-  "sora-1y": 1.28,
-  "usd-basis-1y": -8
+  "sofr-1m": 3.95,
+  "sofr-3m": 3.88,
+  "sofr-6m": 3.80,
+  "sofr-1y": 3.70,
+  "sora-1y": 1.55,
+  "usd-basis-1y": -15
 }`;
 
 function fmtSignedPct(val: number): string {
@@ -68,13 +82,10 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
     activeTenor,
     usdExecution,
     audExecution,
-    parallelShiftsBps,
     oisOverrideCount,
   } = fxState;
   const activeCurve = tablePair === 'USD/SGD' ? usdSgdCurve : audSgdCurve;
   const activeExec = tablePair === 'USD/SGD' ? usdExecution : audExecution;
-  const foreignShiftBps =
-    tablePair === 'USD/SGD' ? parallelShiftsBps.sofrBps : parallelShiftsBps.rbaBps;
 
   const handleApplyImport = () => {
     const res = parseImportedOisPayload(importText);
@@ -86,6 +97,16 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
     setImportError(null);
     setImportOpen(false);
     setImportText('');
+  };
+
+  const handleQuickShock = (presetId: QuickCurveShockId) => {
+    const values = buildQuickCurveShockOverrides(presetId);
+    importOisQuotes(values);
+    if (presetId === 'rba-cut-50') {
+      setTablePair('AUD/SGD');
+    } else {
+      setTablePair('USD/SGD');
+    }
   };
 
   const chartData = useMemo<ChartData<'line'>>(() => {
@@ -194,11 +215,16 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-            Sub-Section 4B • Exact (1M, 3M, 6M, 1Y) OIS Curve &amp; Forward Points
-          </h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
+              Sub-Section 4B • Exact (1M, 3M, 6M, 1Y) OIS Curve &amp; Forward Points
+            </h3>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200 tabular-nums">
+              As of {BASELINE_ANCHORS.asOf}
+            </span>
+          </div>
           <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            Each tenor computes CIP directly from its observable OIS &amp; basis quotes (no O/N bootstrapping). Edit any cell inline or click a tenor badge to sync active tenor ({activeTenor}).
+            Single source of truth: edit any tenor&apos;s OIS or basis inline (or apply a quick curve shock below) to update Pillar 2A Funding Stress, Pillar 3 yields, and 4C/4D live.
           </p>
         </div>
 
@@ -238,6 +264,29 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
         </div>
       </div>
 
+      {/* Compact 1-Line Quick Curve Shock Strip (writes directly into 4B oisCurveOverrides) */}
+      <div
+        data-testid="p4-quick-shocks"
+        className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums"
+      >
+        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+          <Zap className="w-3 h-3 text-amber-600" />
+          <span>Quick Curve Shocks:</span>
+        </span>
+        {QUICK_CURVE_SHOCK_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            data-testid={`btn-quick-shock-${preset.id}`}
+            title={preset.description}
+            onClick={() => handleQuickShock(preset.id)}
+            className={`px-2 py-0.5 rounded-md border font-semibold transition ${SHOCK_BTN_TONE[preset.tone]}`}
+          >
+            {preset.shortLabel}
+          </button>
+        ))}
+      </div>
+
       {importOpen && (
         <IndicatorImportDrawer
           testId="p4-ois-import-drawer"
@@ -273,7 +322,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
             <span className="text-slate-400 tabular-nums">
               {oisOverrideCount > 0
                 ? `${oisOverrideCount} direct OIS edit${oisOverrideCount > 1 ? 's' : ''}`
-                : 'Dec 5 Market OIS'}
+                : `${BASELINE_ANCHORS.asOf} Market OIS`}
             </span>
           </div>
           <div className="relative h-52">
@@ -297,18 +346,9 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
         {/* Right: Editable Direct OIS Rates, Forward Points & Break-Even Spot Matrix */}
         <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200/80 overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-semibold text-slate-800">
-                Direct OIS Inputs, Forward Points &amp; Break-Even Spot
-              </span>
-              {(foreignShiftBps !== 0 ||
-                parallelShiftsBps.soraBps !== 0 ||
-                parallelShiftsBps.basisBps !== 0) && (
-                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
-                  +Parallel Shift Active
-                </span>
-              )}
-            </div>
+            <span className="text-xs font-semibold text-slate-800">
+              Direct OIS Inputs, Forward Points &amp; Break-Even Spot
+            </span>
             <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-[11px]">
               {(['USD/SGD', 'AUD/SGD'] as const).map((pair) => (
                 <button

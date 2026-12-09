@@ -11,12 +11,10 @@ import {
   type StrategicStance,
 } from '../../../data/baselineDec2026';
 import { useCioStore } from '../../../store/cioStore';
-import type { FxModelOutput } from '../../p4-fx-hedge/model';
 import type { HouseViewComputedRow } from '../model';
 
 interface HouseViewTableProps {
   rows: HouseViewComputedRow[];
-  fxState?: FxModelOutput;
 }
 
 function AutoGrowDriverTextarea({
@@ -62,7 +60,7 @@ function AutoGrowDriverTextarea({
   );
 }
 
-export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
+export function HouseViewTable({ rows }: HouseViewTableProps) {
   const sleeveFilter = useCioStore((s) => s.sleeveFilter);
   const selectedAssetId = useCioStore((s) => s.selectedAssetId);
   const setSelectedAssetId = useCioStore((s) => s.setSelectedAssetId);
@@ -269,9 +267,7 @@ export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
                           data-testid={`hedged-yield-${asset.id}`}
                           title={
                             asset.ccy !== 'SGD'
-                              ? `Exact ${row.hedgedYield.activeTenor} CIP hedge • FI/PC Policy: ${
-                                  fxState?.sneer.fiPrivateCreditGuidance ?? '90–100% Hedged'
-                                } • FX B/E: -${row.hedgedYield.fxBreakEvenDeprecPct.toFixed(2)}% p.a.`
+                              ? `Exact multiplicative ${row.hedgedYield.activeTenor} CIP hedge • FX B/E: -${row.hedgedYield.fxBreakEvenDeprecPct.toFixed(2)}% p.a.`
                               : 'SGD base benchmark (zero FX drag)'
                           }
                           className={`text-[11px] font-semibold ${
@@ -298,19 +294,6 @@ export function HouseViewTable({ rows, fxState }: HouseViewTableProps) {
                             {row.dynamicMetricSubnote}
                           </div>
                         )}
-                        {fxState &&
-                          asset.sleeve === 'Equities' &&
-                          asset.ccy === 'USD' && (
-                            <div
-                              data-testid={`sneer-eq-hedge-${asset.id}`}
-                              className="text-[10px] font-medium text-slate-500"
-                            >
-                              MAS S$NEER Eq Hdg:{' '}
-                              <span className="font-semibold text-slate-700">
-                                {fxState.sneer.equityHedgeRatioPct}%
-                              </span>
-                            </div>
-                          )}
                       </div>
                     )}
                   </td>

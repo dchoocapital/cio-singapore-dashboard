@@ -145,12 +145,6 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
                 {fxState.audSgd.exactReturnPct >= 0 ? '+' : ''}
                 {fxState.audSgd.exactReturnPct.toFixed(2)}%
               </span>
-              <span
-                data-testid="p3-sneer-pill"
-                className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-medium"
-              >
-                S$NEER {fxState.sneer.bandLabel} • Eq Hdg {fxState.sneer.equityHedgeRatioPct}%
-              </span>
             </div>
 
             {totalIndicatorOverrides > 0 && (
@@ -168,9 +162,7 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
         </div>
       </div>
 
-      {(subView === 'all' || subView === 'table') && (
-        <HouseViewTable rows={rows} fxState={fxState} />
-      )}
+      {(subView === 'all' || subView === 'table') && <HouseViewTable rows={rows} />}
 
       {(subView === 'all' || subView === 'scorecard') && (
         <FactorScorecardDrawer rows={rows} />

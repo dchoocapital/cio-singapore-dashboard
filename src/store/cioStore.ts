@@ -74,7 +74,7 @@ export interface SubSectionState {
   p1: 'all' | 'quadrant' | 'subscores';
   p2: 'all' | 'crisis' | 'roro' | 'matrix';
   p3: 'all' | 'table' | 'scorecard';
-  p4: 'all' | 'kpi' | 'curve' | 'trend' | 'simulator' | 'chart';
+  p4: 'all' | 'kpi' | 'curve' | 'trend' | 'chart';
   p5: 'all' | 'scenarios' | 'history';
 }
 
@@ -236,7 +236,7 @@ export function deriveCioModels(input: {
   );
   const p2FxContext = {
     usdSgdHedgeReturnPct: fxState.usdSgd.exactReturnPct,
-    basisBps: input.fx.basisBps,
+    basisBps: fxState.activeUsdBasisDeltaBps,
   };
   const riskOverrides = input.riskIndicatorOverrides ?? {};
   const regimeOverrides = input.regimeIndicatorOverrides ?? {};

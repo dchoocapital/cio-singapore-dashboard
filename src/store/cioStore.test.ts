@@ -5,6 +5,7 @@ import {
   BASELINE_CRISIS_SCORE,
   BASELINE_RORO_SCORE,
 } from '../pillars/p2-risk-gauge/model';
+import { buildQuickCurveShockOverrides } from '../pillars/p4-fx-hedge/model';
 import { generateCioBriefMarkdown } from '../shared/BriefModal';
 import { deriveCioModels, useCioStore } from './cioStore';
 
@@ -38,10 +39,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     useCioStore.getState().resetScenarios();
   });
 
-  it('propagates Pillar 4 SOFR to SGD Carry Watch & P3/P4 yields while P4 basisBps drives P2 USD/SGD Funding Stress', () => {
+  it('propagates Pillar 4 4B OIS & basis edits to Pillar 2A Funding Stress, Carry Watch, and Pillar 3 floating/hedged yields', () => {
     const baseDerived = deriveCioModels(useCioStore.getState());
-    // Dec 5 Market OIS 12M baseline: SOFR 3.73%, SORA 1.33%, basis -6 bps -> -2.3737%
-    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.3737, 3);
+    // Live Dec 2026 Market OIS 1Y baseline: SOFR 4.51%, SORA 1.77%, basis -13 bps -> -2.7461% (-356 pips)
+    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7461, 3);
     expect(baseDerived.crisis.score).toBe(BASELINE_CRISIS_SCORE);
     expect(baseDerived.crisis.score).toBe(22);
     expect(baseDerived.crisis.band).toBe('Low Stress');
@@ -50,44 +51,62 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
     const baseIg = baseDerived.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
     expect(baseIg.hedgedYield!.beatsSg10y).toBe(true);
-    expect(baseIg.hedgedYield!.pickupVsSg10yBps).toBeGreaterThan(120);
+    expect(baseIg.hedgedYield!.pickupVsSg10yBps).toBeGreaterThan(70);
 
-    // Move Pillar 4 SOFR slider to 5.50%: updates SGD Carry Watch + P3/P4 hedged yields without falsely triggering Systemic Crisis
-    useCioStore.getState().setFxParam('sofr', 5.5);
+    // Raise Pillar 4B SOFR OIS by +157 bps above live curve (spot SOFR 3.93% -> 5.50%): updates Carry Watch + P3/P4 multiplicative hedged yields without triggering Systemic Crisis
+    useCioStore.getState().importOisQuotes({
+      'sofr-1m': 5.76,
+      'sofr-3m': 5.85,
+      'sofr-6m': 5.95,
+      'sofr-1y': 6.08,
+    });
     const updated = deriveCioModels(useCioStore.getState());
-    // 12M Market OIS at O/N SOFR 5.50% -> 12M SOFR 5.30%, SORA 1.33%, basis -6 bps -> -3.8302%
-    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-3.8302, 3);
-    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-3.83%');
+    expect(updated.fxState.spotSofrPct).toBeCloseTo(5.5, 2);
+    // (1 + 0.0177 - 0.0013) / (1 + 0.0608) - 1 = -4.1855%
+    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1855, 3);
+    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.19%');
     expect(updated.crisis.sgdCarryWatch.tone).toBe('rose');
     expect(updated.crisis.score).toBe(BASELINE_CRISIS_SCORE);
 
-    // Pillar 3 US IG Credit SGD-hedged yield & bps pickup recalculate live
+    // Pillar 3 US IG Credit exact multiplicative SGD-hedged yield & bps pickup recalculate live
     const updatedIg = updated.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
-    expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(5.92 - 3.8302, 2);
+    const expectedIgHedged =
+      ((1 + 0.0592) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
+    expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(expectedIgHedged, 4);
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
+
+    // Pillar 3 floating Senior Direct Lending local yield responds live to 4B 1M SOFR
+    const updatedPc = updated.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
+    expect(updatedPc.effectiveLocalYield).toBeCloseTo(10.5, 2);
 
     // Pillar 4 chart rows match Pillar 3
     const chartIg = updated.hedgedYieldRows.find((r) => r.assetId === 'cr-ig')!;
     expect(chartIg.hedgedYieldPct).toBeCloseTo(updatedIg.hedgedYield!.hedgedYieldPct, 4);
 
-    // Moving Pillar 4 Cross-Currency Basis negative (-65 bps USD funding squeeze) spikes Pillar 2 Funding Stress & Crisis Score
-    useCioStore.getState().setFxParam('basisBps', -65);
+    // Widening Pillar 4B 1Y USD/SGD cross-currency basis to -78 bps (-65 bps squeeze vs -13 bps baseline) spikes Pillar 2A Funding Stress & Crisis Score
+    useCioStore.getState().setOisQuote('usd-basis-1y', -78);
     const basisShocked = deriveCioModels(useCioStore.getState());
+    expect(basisShocked.fxState.activeUsdBasisDeltaBps).toBe(-65);
     const fundingTw = basisShocked.crisis.tripwires.find(
       (t) => t.id === 'usd-sgd-funding'
     )!;
     expect(fundingTw.tone).toBe('rose');
     expect(basisShocked.crisis.score).toBeGreaterThan(BASELINE_CRISIS_SCORE);
 
-    // Moving Pillar 4 SORA keeps Pillar 1 sg-sora completely independent
-    useCioStore.getState().setFxParam('sora', 3.25);
-    const afterSoraMove = deriveCioModels(useCioStore.getState());
-    const p1Sora = afterSoraMove.regime.subScores
+    // Quick shock Fed -50 bps (0.55x SORA) updates 4B SOFR & SORA + P3 floating PC while keeping Pillar 1 sg-sora independent
+    useCioStore.getState().resetFx();
+    useCioStore.getState().importOisQuotes(buildQuickCurveShockOverrides('fed-cut-50'));
+    const afterFedCut = deriveCioModels(useCioStore.getState());
+    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.43, 2);
+    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.15, 2);
+    const fedCutPc = afterFedCut.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
+    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(8.43, 2);
+    const p1Sora = afterFedCut.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
     expect(p1Sora.value).toBe(1.43);
-    expect(afterSoraMove.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
+    expect(afterFedCut.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
   });
 
   it('wires Pillar 2 Stress & RORO Appetite live into Pillar 3 M_Regime & T_Momentum while keeping Pillar 1 independent', () => {
@@ -175,7 +194,12 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const store = useCioStore.getState();
 
     store.setAssetTactical('eq-us', 4);
-    store.setFxParam('sofr', 5.5);
+    store.importOisQuotes({
+      'sofr-1m': 5.76,
+      'sofr-3m': 5.85,
+      'sofr-6m': 5.95,
+      'sofr-1y': 6.08,
+    });
     store.setScenarioProb('downside', 75);
 
     const state = useCioStore.getState();
@@ -200,8 +224,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
     const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
-    expect(md).toContain('SOFR 5.50%');
-    expect(md).toContain('-3.83% p.a.');
+    expect(md).toContain('Snapshot As Of: Dec 5, 2026');
+    expect(md).toContain('Ref SOFR 5.50%');
+    expect(md).toContain('-4.19% p.a.');
+    expect(md).not.toContain('MAS S$NEER');
     expect(md).toContain('**Downside Risk (75%)');
     expect(md).toContain('Sum = 100%');
 
@@ -279,12 +305,13 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const store = useCioStore.getState();
     const baseDerived = deriveCioModels(store);
     expect(baseDerived.fxState.activeTenor).toBe('1Y');
-    expect(baseDerived.fxState.usdExecution.recommendation).toBe('Lock 1Y Forward');
+    expect(baseDerived.fxState.usdExecution.recommendation).toBe('Tenor Neutral');
+    expect(baseDerived.fxState.audExecution.recommendation).toBe('Lock 1Y Forward');
     expect(baseDerived.fxState.usdMonthlyTrend.points).toHaveLength(12);
 
-    // Edit 1Y SOFR OIS directly (zero O/N bootstrapping) and switch active tenor to 3M
-    store.setOisQuote('sofr-1y', 4.35);
-    store.importOisQuotes({ 'rba-1y': 5.25 });
+    // Edit 1Y SOFR & AONIA OIS directly (zero O/N bootstrapping) and switch active tenor to 3M
+    store.setOisQuote('sofr-1y', 4.95);
+    store.importOisQuotes({ 'rba-1y': 5.35 });
     store.setFxTenor('3M');
 
     const shockedState = useCioStore.getState();
@@ -293,13 +320,13 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(shocked.fxState.oisOverrideCount).toBe(2);
     // 1M & 3M USD OIS remain untouched when only sofr-1y is overridden
     expect(shocked.fxState.usdSgd.tenor).toBe('3M');
-    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(3.87, 4);
+    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.28, 4);
     expect(shocked.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(shocked.fxState.audExecution.recommendation).toBe('Roll 3M Forward');
 
     // Dec 26 live monthly trend endpoint matches live 1Y override
     const dec1y = shocked.fxState.usdMonthlyTrend.points[11].ratesByTenor['1Y'];
-    expect(dec1y.foreignOisPct).toBeCloseTo(4.35, 4);
+    expect(dec1y.foreignOisPct).toBeCloseTo(4.95, 4);
 
     // Pillar 2 SGD Carry Watch & Pillar 3 IG hedged yield reflect active 3M tenor live
     expect(shocked.crisis.sgdCarryWatch.hedgeReturnPct).toBeCloseTo(
@@ -326,8 +353,8 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
     useCioStore.getState().restoreSnapshot(snapId);
     expect(useCioStore.getState().activeTenor).toBe('3M');
-    expect(useCioStore.getState().oisCurveOverrides['sofr-1y']).toBe(4.35);
-    expect(useCioStore.getState().oisCurveOverrides['rba-1y']).toBe(5.25);
+    expect(useCioStore.getState().oisCurveOverrides['sofr-1y']).toBe(4.95);
+    expect(useCioStore.getState().oisCurveOverrides['rba-1y']).toBe(5.35);
   });
 
   it('wires live Pillar 3 P/E and Pillar 1 Real TIPS overrides into Pillar 2C dynamic valuation matrix', () => {

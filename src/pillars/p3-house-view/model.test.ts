@@ -129,14 +129,19 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
     expect(usEq.isOverridden).toBe(true);
     expect(usEq.overrideDelta).toBe(2);
 
-    // Pure OAS & non-double-counted momentum moderate IG and PC cleanly to OW (3)
-    expect(rows.find((r) => r.asset.id === 'cr-ig')!.modelStance).toBe(3);
+    // Pure OAS + live -2.75% multiplicative USD hedge moderate IG to Neutral (2) while PC stays OW (3)
+    expect(rows.find((r) => r.asset.id === 'cr-ig')!.modelStance).toBe(2);
     expect(rows.find((r) => r.asset.id === 'pc-sdl')!.modelStance).toBe(3);
   });
 
-  it('dynamically updates foreign credit carry factor when Pillar 4 SOFR shifts', () => {
+  it('dynamically updates foreign credit carry factor when Pillar 4 SOFR OIS shifts', () => {
     const baseFx = computeFxHedgeState(DEFAULT_FX);
-    const highSofrFx = computeFxHedgeState({ ...DEFAULT_FX, sofr: 5.8 });
+    const highSofrFx = computeFxHedgeState(DEFAULT_FX, undefined, '1Y', {
+      'sofr-1m': 5.78,
+      'sofr-3m': 5.74,
+      'sofr-6m': 5.68,
+      'sofr-1y': 5.6,
+    });
     const scenarioMetrics = computeScenarioMetrics(
       BASELINE_ASSETS,
       DEFAULT_SCENARIO_PROBS
@@ -419,7 +424,13 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
 
   it('models Senior Direct Lending as floating-rate (SOFR + 500 bps) with Loan/BDC 200D trend and reacts to Borrower ICR stress', () => {
     const baseFx = computeFxHedgeState(DEFAULT_FX);
-    const highSofrFx = computeFxHedgeState({ ...DEFAULT_FX, sofr: 5.5 });
+    // +157 bps SOFR OIS shift above live Dec 2026 curve (4.19 -> 5.76) lifts spotSofrPct from 3.93% to 5.50%
+    const highSofrFx = computeFxHedgeState(DEFAULT_FX, undefined, '1Y', {
+      'sofr-1m': 5.76,
+      'sofr-3m': 5.85,
+      'sofr-6m': 5.95,
+      'sofr-1y': 6.08,
+    });
     const scenarioMetrics = computeScenarioMetrics(
       BASELINE_ASSETS,
       DEFAULT_SCENARIO_PROBS
@@ -448,7 +459,7 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
     const highSofrPc = highSofrRows.find((r) => r.asset.id === 'pc-sdl')!;
     expect(basePc.effectiveLocalYield).toBeCloseTo(8.93, 2);
     expect(highSofrPc.effectiveLocalYield).toBeCloseTo(10.5, 2);
-    expect(highSofrPc.hedgedYield!.hedgedYieldPct).toBeGreaterThan(6.5);
+    expect(highSofrPc.hedgedYield!.hedgedYieldPct).toBeGreaterThan(5.8);
     expect(basePc.factorBreakdowns.momentum.indicators[0].id).toBe('pc-loan-200d');
 
     // Borrower ICR compression + spread tightening degrades Fundamentals & downgrades stance
@@ -483,20 +494,21 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
       fxState,
       scenarioMetrics,
     });
+    // At live Dec 2026 OIS (-2.75% USD hedge), baseline has +2 OW (eq-asia, pc-sdl) vs -1 UW (fi-au) -> Balanced / Self-Funded
     const baseTilt = computeActiveTiltSummary(baseRows);
-    expect(baseTilt.owCount).toBe(3);
-    expect(baseTilt.owDots).toBe(3);
+    expect(baseTilt.owCount).toBe(2);
+    expect(baseTilt.owDots).toBe(2);
     expect(baseTilt.uwCount).toBe(1);
     expect(baseTilt.uwDots).toBe(1);
-    expect(baseTilt.netTiltDots).toBe(2);
-    expect(baseTilt.statusLabel).toBe('Net +2 OW (Fund from Cash)');
-    expect(baseTilt.tone).toBe('amber');
+    expect(baseTilt.netTiltDots).toBe(1);
+    expect(baseTilt.statusLabel).toBe('Balanced / Self-Funded');
+    expect(baseTilt.tone).toBe('emerald');
 
-    // Balanced (self-funded) when one OW is neutralized -> +2 OW vs -1 UW = +1 net
-    const balancedRows = computeHouseViewRows({
+    // Net OW (Fund from Cash) when CIO overrides cr-ig to OW -> +3 OW vs -1 UW = +2 net
+    const netOwRows = computeHouseViewRows({
       assets: BASELINE_ASSETS,
       overrides: {
-        'cr-ig': { tacticalOverride: 2, strategic: 'OW', driver: 'd', mom: 'flat' },
+        'cr-ig': { tacticalOverride: 3, strategic: 'OW', driver: 'd', mom: 'up' },
       },
       macroGrowthScore: BASELINE_GROWTH_SCORE,
       crisisScore: BASELINE_CRISIS_SCORE,
@@ -504,10 +516,10 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
       fxState,
       scenarioMetrics,
     });
-    const balancedTilt = computeActiveTiltSummary(balancedRows);
-    expect(balancedTilt.netTiltDots).toBe(1);
-    expect(balancedTilt.statusLabel).toBe('Balanced / Self-Funded');
-    expect(balancedTilt.tone).toBe('emerald');
+    const netOwTilt = computeActiveTiltSummary(netOwRows);
+    expect(netOwTilt.netTiltDots).toBe(2);
+    expect(netOwTilt.statusLabel).toBe('Net +2 OW (Fund from Cash)');
+    expect(netOwTilt.tone).toBe('amber');
 
     // Defensive / Cash Build when multiple sleeves are UW
     const defensiveRows = computeHouseViewRows({

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { CalendarRange } from 'lucide-react';
+import { BASELINE_ANCHORS } from '../../../data/baselineDec2026';
 import { FX_TENORS, type FxTenor } from '../../../data/fxCurveDec2026';
 import { useCioStore } from '../../../store/cioStore';
 import type { FxModelOutput, FxPair } from '../model';
@@ -153,11 +154,16 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-1.5">
-            <CalendarRange className="w-3.5 h-3.5 text-slate-600" />
-            <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-              Sub-Section 4C • 12-Month Monthly Hedge Cost Trend (Jan 26 – Dec 26)
-            </h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              <CalendarRange className="w-3.5 h-3.5 text-slate-600" />
+              <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
+                Sub-Section 4C • 12-Month Monthly Hedge Cost Trend (Jan 26 – Dec 26)
+              </h3>
+            </div>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200 tabular-nums">
+              Snapshot As Of: {BASELINE_ANCHORS.asOf}
+            </span>
           </div>
           <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
             Each monthly observation is computed directly from that month&apos;s exact (1M, 3M, 6M, 1Y) {foreignLabel} vs. SORA OIS &amp; basis quotes. Click legend labels to isolate tenors; Dec 26 reflects live What-Ifs.

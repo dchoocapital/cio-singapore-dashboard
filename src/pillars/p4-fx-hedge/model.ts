@@ -174,7 +174,7 @@ export const QUICK_CURVE_SHOCK_PRESETS: readonly QuickCurveShockPreset[] = [
     label: 'USD Squeeze (−60 bps Basis)',
     shortLabel: 'USD Squeeze (−60 bps Basis)',
     description:
-      'Widens 1M–1Y USD/SGD cross-currency basis by −60 bps, spiking Pillar 2A Funding Stress.',
+      'Widens 1M–1Y USD/SGD cross-currency basis by −60 bps, spiking 02A Funding Stress.',
     tone: 'rose',
   },
   {

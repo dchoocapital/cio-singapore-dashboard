@@ -17,12 +17,12 @@ const NAV_TABS: Array<{
   label: string;
   icon: typeof LayoutGrid;
 }> = [
-  { id: 'all', label: 'Executive Board (All 5 Pillars)', icon: LayoutGrid },
-  { id: 'p1', label: '1. Macro Regime', icon: Activity },
-  { id: 'p2', label: '2. Risk Gauge', icon: Gauge },
-  { id: 'p3', label: '3. CIO House View', icon: Table2 },
-  { id: 'p4', label: '4. FX & Hedge Cost', icon: ArrowLeftRight },
-  { id: 'p5', label: '5. Scenarios & Audit', icon: GitBranch },
+  { id: 'all', label: 'Executive Board', icon: LayoutGrid },
+  { id: 'p1', label: '01 · Macro', icon: Activity },
+  { id: 'p2', label: '02 · Risk', icon: Gauge },
+  { id: 'p3', label: '03 · House View', icon: Table2 },
+  { id: 'p4', label: '04 · FX Hedge', icon: ArrowLeftRight },
+  { id: 'p5', label: '05 · Scenarios', icon: GitBranch },
 ];
 
 const SUBSECTION_CONFIG: Record<
@@ -36,8 +36,9 @@ const SUBSECTION_CONFIG: Record<
   ],
   p2: [
     { id: 'all', label: 'All Sub-Sections' },
-    { id: 'crisis', label: '2A. Crisis Stress Meter' },
-    { id: 'matrix', label: '2B. Risk-On Matrix' },
+    { id: 'crisis', label: '2A. Systemic Stress' },
+    { id: 'roro', label: '2B. RORO Appetite' },
+    { id: 'matrix', label: '2C. Risk-On Matrix' },
   ],
   p3: [
     { id: 'all', label: 'All Sub-Sections' },
@@ -47,12 +48,13 @@ const SUBSECTION_CONFIG: Record<
   p4: [
     { id: 'all', label: 'All Sub-Sections' },
     { id: 'kpi', label: '4A. KPI Strip' },
-    { id: 'simulator', label: '4B. Rate Simulator' },
-    { id: 'chart', label: '4C. Hedged Yield Chart' },
+    { id: 'curve', label: '4B. OIS Curve & Fwd Pts' },
+    { id: 'trend', label: '4C. 12M Monthly Trend' },
+    { id: 'chart', label: '4D. Hedged Yield' },
   ],
   p5: [
     { id: 'all', label: 'All Sub-Sections' },
-    { id: 'scenarios', label: '5A. Probability Scenarios' },
+    { id: 'scenarios', label: '5A. Risk Scenarios' },
     { id: 'history', label: '5B. Snapshots & Audit Log' },
   ],
 };

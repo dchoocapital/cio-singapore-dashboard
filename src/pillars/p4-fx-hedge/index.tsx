@@ -50,11 +50,11 @@ export function Pillar4FxHedge({
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-5">
       <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white">
-                Pillar 4
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
+                04 · FX Hedge
               </span>
               <h2 className="text-sm font-semibold text-slate-900">
                 Currency &amp; Multi-Tenor FX Hedge Cost Monitor (SGD Base Investor Lens)
@@ -75,47 +75,48 @@ export function Pillar4FxHedge({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Direct (1M, 3M, 6M, 1Y) OIS CIP hedge cost, exact multiplicative SGD-hedged yields &amp; 12-month trend — single source of truth in 4B synced live to Pillar 2A Funding Stress, Pillar 3 yields, and CIO Brief.
-            </p>
-          </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div
-              className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs tabular-nums"
-              role="group"
-              aria-label="Active FX hedge tenor"
-            >
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-2">
-                Tenor
-              </span>
-              {FX_TENORS.map((tenor) => (
-                <button
-                  key={tenor}
-                  type="button"
-                  data-testid={`btn-tenor-${tenor}`}
-                  onClick={() => setFxTenor(tenor)}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition ${
-                    fxState.activeTenor === tenor
-                      ? 'bg-red-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tenor}
-                </button>
-              ))}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div
+                className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs tabular-nums"
+                role="group"
+                aria-label="Active FX hedge tenor"
+              >
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-2">
+                  Tenor
+                </span>
+                {FX_TENORS.map((tenor) => (
+                  <button
+                    key={tenor}
+                    type="button"
+                    data-testid={`btn-tenor-${tenor}`}
+                    onClick={() => setFxTenor(tenor)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition ${
+                      fxState.activeTenor === tenor
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tenor}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                data-testid="btn-reset-fx"
+                onClick={resetFx}
+                className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset Rates to Market</span>
+              </button>
             </div>
-
-            <button
-              type="button"
-              data-testid="btn-reset-fx"
-              onClick={resetFx}
-              className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset Rates to Market</span>
-            </button>
           </div>
+
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Quantifies USD/SGD and AUD/SGD hedging costs across tenors so SGD-based investors can compare true hedged yields against SG 10Y SGS.
+          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">

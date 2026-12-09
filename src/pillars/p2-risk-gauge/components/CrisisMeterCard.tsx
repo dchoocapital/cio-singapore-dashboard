@@ -167,10 +167,10 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
         <div
           data-testid="p2-sgd-carry-watch"
           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border tabular-nums ${CARRY_PILL[crisis.sgdCarryWatch.tone]}`}
-          title="Policy rate carry (SOFR−SORA from Pillar 4) is tracked here separately so normal rate spreads don't trigger false Systemic Crisis alerts; negative Cross-Currency Basis feeds USD/SGD Funding Stress directly."
+          title="Policy rate carry (SOFR−SORA from 04 FX Hedge) is tracked here separately so normal rate spreads don't trigger false Systemic Crisis alerts; negative Cross-Currency Basis feeds USD/SGD Funding Stress directly."
         >
           <Activity className="w-3 h-3 shrink-0" />
-          <span className="font-medium">SGD Carry Watch (P4):</span>
+          <span className="font-medium">SGD Carry Watch (04):</span>
           <strong className="font-bold">{crisis.sgdCarryWatch.valueText}</strong>
           <span className="opacity-85">• {crisis.sgdCarryWatch.statusLabel}</span>
         </div>
@@ -215,7 +215,7 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
         <IndicatorImportDrawer
           testId="p2-import-panel"
           applyButtonTestId="btn-p2-apply-import"
-          title="Import Pillar 2 Risk Snapshot (JSON or CSV)"
+          title="Import 02 Risk Snapshot (JSON or CSV)"
           scriptPath="scripts/refreshRiskData.ts"
           csvExample="vix,28.5"
           sampleLabel="Load Stress Shock Sample"

@@ -32,13 +32,13 @@ const FACTOR_META: Array<{
     key: 'macro',
     label: 'Macro & Regime (M)',
     weightLabel: '25%',
-    note: 'Live-synced to Pillar 1 (Growth, Inflation/Policy, Liquidity) & Pillar 2A Systemic Stress',
+    note: 'Live-synced to 01 Macro (Growth, Inflation/Policy, Liquidity) & 02A Systemic Stress',
   },
   {
     key: 'fundamentals',
     label: 'Carry / Earnings (F)',
     weightLabel: '30%',
-    note: 'Bottom-up EPS/dividend carry or live Pillar 4 SGD-hedged pickup vs. SG 10Y SGS',
+    note: 'Bottom-up EPS/dividend carry or live 04 FX Hedge SGD-hedged pickup vs. SG 10Y SGS',
   },
   {
     key: 'valuation',
@@ -50,7 +50,7 @@ const FACTOR_META: Array<{
     key: 'momentum',
     label: 'Trend & Momentum (T)',
     weightLabel: '20%',
-    note: 'Asset-specific price/yield/spread momentum + live Pillar 2B Cross-Asset RORO overlay',
+    note: 'Asset-specific price/yield/spread momentum + live 02B Cross-Asset RORO overlay',
   },
 ];
 
@@ -221,7 +221,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
         <IndicatorImportDrawer
           testId="p3-import-panel"
           applyButtonTestId="btn-p3-apply-import"
-          title="Import Pillar 3 Asset Indicators (JSON or CSV)"
+          title="Import 03 House View Asset Indicators (JSON or CSV)"
           scriptPath="scripts/refreshHouseViewData.ts"
           csvExample="us-fwd-pe,16.2"
           sampleLabel="Load Credit & Equity Stress Sample"
@@ -344,7 +344,9 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                               2
                             )})`}
                             extraBadge={{
-                              text: `Synced ${drv.sourcePillar}`,
+                              text: `Synced ${
+                                drv.sourcePillar === 'Pillar 1' ? '01 Macro' : '02A Risk'
+                              }`,
                               toneClassName:
                                 'bg-slate-100 text-slate-600 border-slate-200',
                             }}
@@ -371,12 +373,16 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                               <span>
                                 Pure neutral-centered attribution from{' '}
                                 <strong className="text-slate-700">
-                                  {drv.sourcePillar}
+                                  {drv.sourcePillar === 'Pillar 1'
+                                    ? '01 Macro'
+                                    : '02A Risk'}
                                 </strong>{' '}
                                 (zero hardcoded macro offset)
                               </span>
                             }
-                            provenanceText={`${drv.sourcePillar} • Cross-Pillar Live Link`}
+                            provenanceText={`${
+                              drv.sourcePillar === 'Pillar 1' ? '01 Macro' : '02A Risk'
+                            } • Cross-Section Live Link`}
                           />
                         );
                       })}
@@ -465,13 +471,13 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                     {fm.key === 'momentum' && breakdown.roroOverlay && (
                       <IndicatorControlRow
                         testId="p3-roro-overlay-row"
-                        tag="P2B RORO"
+                        tag="02B RORO"
                         name="Cross-Asset Risk-On / Risk-Off Appetite Overlay"
                         metaLabel={`(sens ${
                           breakdown.roroOverlay.sensitivity >= 0 ? '+' : ''
                         }${breakdown.roroOverlay.sensitivity.toFixed(2)})`}
                         extraBadge={{
-                          text: 'Synced Pillar 2B',
+                          text: 'Synced 02B Risk',
                           toneClassName:
                             'bg-slate-100 text-slate-600 border-slate-200',
                         }}
@@ -495,11 +501,11 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                         historyContext={
                           <span>
                             Adjust 8 cross-asset signals in{' '}
-                            <strong className="text-slate-700">Pillar 2B</strong> to
+                            <strong className="text-slate-700">02B Risk</strong> to
                             shift T_Momentum live
                           </span>
                         }
-                        provenanceText="Pillar 2B • Cross-Pillar Live Link"
+                        provenanceText="02B Risk • Cross-Section Live Link"
                       />
                     )}
                   </div>

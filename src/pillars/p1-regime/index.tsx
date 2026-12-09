@@ -27,11 +27,11 @@ export function Pillar1Regime({ regime }: Pillar1RegimeProps) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
       <div className="space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
+        <div className="space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white">
-                Pillar 1
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
+                01 · Macro
               </span>
               <h2 className="text-sm font-semibold text-slate-900">
                 Macro &amp; Micro Regime Monitor
@@ -42,16 +42,16 @@ export function Pillar1Regime({ regime }: Pillar1RegimeProps) {
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              3-Year Growth vs. Inflation cycle (3Y → 2Y → 1Y → 6M → Today) computed bottom-up from 16 actual indicators.
-            </p>
+            <span
+              data-testid="p1-active-regime-badge"
+              className={`text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 ${REGIME_BADGE_TONE[regime.regimeTone]}`}
+            >
+              {regime.activeRegime}
+            </span>
           </div>
-          <span
-            data-testid="p1-active-regime-badge"
-            className={`text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 ${REGIME_BADGE_TONE[regime.regimeTone]}`}
-          >
-            {regime.activeRegime}
-          </span>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Tracks where we sit in the Growth vs. Inflation cycle and how macro, earnings, and liquidity momentum have shifted over the past 3 years.
+          </p>
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">

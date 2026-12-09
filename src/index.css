@@ -34,3 +34,30 @@
 .dot-btn:hover {
   transform: scale(1.25);
 }
+
+@keyframes market-ticker {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.market-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: market-ticker 36s linear infinite;
+  will-change: transform;
+}
+
+.market-ticker-viewport:hover .market-ticker-track,
+.market-ticker-viewport:focus-within .market-ticker-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-ticker-track {
+    animation: none;
+  }
+}

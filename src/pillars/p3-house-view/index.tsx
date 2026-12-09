@@ -56,11 +56,11 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-200 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-red-600 text-white">
-                Pillar 3
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
+                03 · House View
               </span>
               <h2 className="text-sm font-semibold text-slate-900">
                 CIO House View Matrix (5-Dot Conviction Grid)
@@ -92,27 +92,28 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Computed bottom-up from 31 observable asset indicators (+3 live-derived) + neutral-centered Pillar 1, 2 &amp; 4 engines. Click any asset to inspect What-If inputs or click 5-dot bars to log a CIO Override.
-            </p>
+
+            <div className="flex items-center gap-1.5 flex-wrap text-xs">
+              {SLEEVE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSleeveFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    sleeveFilter === opt.id
+                      ? 'font-semibold bg-slate-900 text-white'
+                      : 'font-medium bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap text-xs">
-            {SLEEVE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setSleeveFilter(opt.id)}
-                className={`px-2.5 py-1 rounded-md transition ${
-                  sleeveFilter === opt.id
-                    ? 'font-semibold bg-slate-900 text-white'
-                    : 'font-medium bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Core 6–12M tactical and 3–5Y strategic asset allocation calls (5-dot OW/UW scale), blending quantitative model signals with live CIO overrides.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -124,7 +125,7 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
                 onClick={() => setSubSection('p3', tab.id)}
                 className={`px-2 py-0.5 rounded text-[11px] transition ${
                   subView === tab.id
-                    ? 'bg-red-600 text-white font-semibold'
+                    ? 'bg-slate-900 text-white font-semibold'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-medium'
                 }`}
               >

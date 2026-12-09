@@ -22,32 +22,38 @@ export function Pillar5Scenarios({ scenarioMetrics }: Pillar5ScenariosProps) {
 
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white">
-            Pillar 5
-          </span>
-          <h2 className="text-sm font-semibold text-slate-900">
-            6–12M Forward Risk Scenarios &amp; Conviction Audit
-          </h2>
+      <div className="space-y-1.5 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
+              05 · Scenarios
+            </span>
+            <h2 className="text-sm font-semibold text-slate-900">
+              6–12M Forward Risk Scenarios &amp; Conviction Audit
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {P5_SUBS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubSection('p5', tab.id)}
+                className={`px-2 py-0.5 rounded text-[11px] transition ${
+                  subView === tab.id
+                    ? 'bg-slate-900 text-white font-semibold'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {P5_SUBS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubSection('p5', tab.id)}
-              className={`px-2 py-0.5 rounded text-[11px] transition ${
-                subView === tab.id
-                  ? 'bg-slate-900 text-white font-semibold'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-medium'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Stress-tests 12-month expected returns across Base, Upside, and Downside macro paths and logs all CIO stance overrides.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

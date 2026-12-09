@@ -146,7 +146,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(md).toContain('Systemic Stress Index (2A):');
     expect(md).toContain('Cross-Asset RORO Appetite (2B):');
     expect(md).toContain('Deep Risk-Off');
-    expect(md).toContain('Active Pillar 2 Risk Overrides:');
+    expect(md).toContain('Active 02 Risk Overrides:');
   });
 
   it('propagates Pillar 1 actual indicator shocks to Quadrant, Pillar 3 Macro & SG Real Yield, and CIO Brief', () => {
@@ -186,7 +186,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const md = generateCioBriefMarkdown(shocked, shockedState.scenarios, shockedState.fx);
     expect(md).toContain('3-Year Regime Trajectory:');
     expect(md).toContain('3Y Ago');
-    expect(md).toContain('Active Pillar 1 What-If Shocks:');
+    expect(md).toContain('Active 01 Macro What-If Shocks:');
     expect(md).toContain('US PMI: 44.0');
   });
 
@@ -286,7 +286,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(cnRow.hasIndicatorOverrides).toBe(true);
 
     const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
-    expect(md).toContain('Active Pillar 3 Indicator What-Ifs:');
+    expect(md).toContain('Active 03 House View Indicator What-Ifs:');
     expect(md).toContain('IG Yield: 6.40%');
     expect(md).toContain('Borrower ICR: 1.30x');
 
@@ -342,7 +342,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(md).toContain('3M (Active)');
     expect(md).toContain('**Roll 3M Forward**');
     expect(md).toContain('12M Monthly Hedge Cost Trend');
-    expect(md).toContain('Active Pillar 4 OIS Overrides');
+    expect(md).toContain('Active 04 FX Hedge OIS Overrides');
 
     // Snapshot round-trip preserves activeTenor & oisCurveOverrides
     store.saveSnapshot();

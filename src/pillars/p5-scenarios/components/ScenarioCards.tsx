@@ -58,7 +58,7 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Drag any probability slider to stress-test 12M expected returns in Pillar 3. Remaining weights auto-rebalance to 100%.
+            Drag any probability slider to stress-test 12M expected returns in 03 House View. Remaining weights auto-rebalance to 100%.
           </p>
         </div>
 
@@ -77,7 +77,7 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
           <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
           <span>
             <strong>Downside Stress Alert:</strong> {signFlips.length} asset
-            {signFlips.length > 1 ? 's' : ''} flipped 12M expected return sign in Pillar 3.
+            {signFlips.length > 1 ? 's' : ''} flipped 12M expected return sign in 03 House View.
           </span>
         </div>
       )}

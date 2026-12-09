@@ -70,14 +70,14 @@ export function Pillar2RiskGauge({
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
       <div className="space-y-3">
         {/* Header Row */}
-        <div className="flex items-start justify-between gap-2">
-          <div>
+        <div className="space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white">
-                Pillar 2
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-900 text-white shrink-0">
+                02 · Risk
               </span>
               <h2 className="text-sm font-semibold text-slate-900">
-                Overall Risk Gauge: Systemic Stress &amp; RORO Engine
+                Overall Risk Gauge (Stress &amp; RORO)
               </h2>
               {hasAnyOverrides && (
                 <span
@@ -90,25 +90,30 @@ export function Pillar2RiskGauge({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Decouples 6-channel left-tail Systemic Stress (FSI) from 8-signal Cross-Asset Risk-On / Risk-Off Appetite (synced live to Pillar 3).
-            </p>
+
+            <div className="flex flex-col items-end gap-1 shrink-0 tabular-nums">
+              <span
+                data-testid="p2-stress-badge"
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${STRESS_BADGE[crisis.tone]}`}
+              >
+                Stress: {crisis.score}/100 • {crisis.band}
+              </span>
+              <span
+                data-testid="p2-roro-badge"
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${RORO_BADGE[roro.tone]}`}
+              >
+                RORO: {roro.score}/100 • {roro.regimeLabel}
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1 shrink-0 tabular-nums">
-            <span
-              data-testid="p2-stress-badge"
-              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${STRESS_BADGE[crisis.tone]}`}
-            >
-              Stress: {crisis.score}/100 • {crisis.band}
-            </span>
-            <span
-              data-testid="p2-roro-badge"
-              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${RORO_BADGE[roro.tone]}`}
-            >
-              RORO: {roro.score}/100 • {roro.regimeLabel}
-            </span>
-          </div>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Separates{' '}
+            <span className="font-medium text-slate-700">Systemic Stress</span>{' '}
+            (market plumbing &amp; crisis tail-risk) from{' '}
+            <span className="font-medium text-slate-700">RORO Appetite</span>{' '}
+            (directional risk-taking across equities, credit, and FX) — because markets can rally while hidden stress builds, or pull back without systemic breakdown.
+          </p>
         </div>
 
         {/* Sub-Section Tabs + Historical Episode Replay Strip */}

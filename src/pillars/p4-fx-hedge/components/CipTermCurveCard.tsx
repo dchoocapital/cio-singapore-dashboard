@@ -224,7 +224,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
             </span>
           </div>
           <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            Single source of truth: edit any tenor&apos;s OIS or basis inline (or apply a quick curve shock below) to update Pillar 2A Funding Stress, Pillar 3 yields, and 4C/4D live.
+            Single source of truth: edit any tenor&apos;s OIS or basis inline (or apply a quick curve shock below) to update 02A Funding Stress, 03 House View yields, and 4C/4D live.
           </p>
         </div>
 

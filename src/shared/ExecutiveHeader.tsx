@@ -37,6 +37,36 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
   const activeTenor = derived.fxState.activeTenor;
   const usdPips = derived.fxState.usdSgd.forwardPointsPips;
 
+  const marketDataItems = [
+    { label: 'US 10Y', value: `${BASELINE_ANCHORS.us10y.toFixed(2)}%` },
+    { label: 'SG 10Y SGS', value: `${BASELINE_ANCHORS.sg10y.toFixed(2)}%` },
+    { label: 'AU 10Y ACGB', value: `${BASELINE_ANCHORS.au10y.toFixed(2)}%` },
+    { label: 'USD/SGD', value: BASELINE_ANCHORS.usdSgdSpot.toFixed(4) },
+    { label: 'AUD/SGD', value: BASELINE_ANCHORS.audSgdSpot.toFixed(4) },
+    {
+      label: 'SOFR / SORA',
+      value: `${derived.fxState.spotSofrPct.toFixed(2)}% / ${derived.fxState.spotSoraPct.toFixed(2)}%`,
+    },
+    {
+      label: 'S&P 500',
+      value: BASELINE_ANCHORS.sp500.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+      }),
+      suffix: `(${BASELINE_ANCHORS.sp500FwdPe.toFixed(1)}x)`,
+    },
+    {
+      label: 'SG STI',
+      value: BASELINE_ANCHORS.sgSti.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+      }),
+    },
+    {
+      label: 'VIX',
+      value: BASELINE_ANCHORS.vix.toFixed(2),
+      highlightClass: 'text-amber-300',
+    },
+  ];
+
   return (
     <header className="bg-slate-950 text-white border-b-2 border-red-600 sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -55,7 +85,7 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
                 </span>
               </div>
               <p className="text-xs text-slate-400 hidden sm:block">
-                Regime Monitor • Crisis &amp; Risk-On Matrix • Multi-Asset OW/UW View • USD/SGD &amp; AUD/SGD CIP Hedge Cost
+                Regime Monitor • Systemic Stress &amp; RORO • Multi-Asset OW/UW View • USD/SGD &amp; AUD/SGD CIP Hedge Cost
               </p>
             </div>
           </div>
@@ -108,61 +138,66 @@ export function ExecutiveHeader({ derived }: ExecutiveHeaderProps) {
           </div>
         </div>
 
-        {/* Compact Live Market & FX Anchor Strip */}
-        <div className="flex items-center gap-4 overflow-x-auto no-scrollbar py-2 border-t border-slate-800/80 text-xs text-slate-300 tabular-nums">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 shrink-0">
-            Key Anchors
+        {/* Live Scrolling Market Data Strip (Pauses on Hover) */}
+        <div
+          data-testid="market-data-bar"
+          className="flex items-center py-2 border-t border-slate-800/80 text-xs text-slate-300 tabular-nums"
+        >
+          <span
+            data-testid="market-data-label"
+            className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 shrink-0 pr-3 mr-1 border-r border-slate-800 bg-slate-950 z-10"
+          >
+            Market Data
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">US 10Y</span>
-            <span className="font-semibold text-white">{BASELINE_ANCHORS.us10y.toFixed(2)}%</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">SG 10Y SGS</span>
-            <span className="font-semibold text-white">{BASELINE_ANCHORS.sg10y.toFixed(2)}%</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">AU 10Y ACGB</span>
-            <span className="font-semibold text-white">{BASELINE_ANCHORS.au10y.toFixed(2)}%</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">USD/SGD</span>
-            <span className="font-semibold text-white">{BASELINE_ANCHORS.usdSgdSpot.toFixed(4)}</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">AUD/SGD</span>
-            <span className="font-semibold text-white">{BASELINE_ANCHORS.audSgdSpot.toFixed(4)}</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">SOFR / SORA</span>
-            <span className="font-semibold text-white">
-              {derived.fxState.spotSofrPct.toFixed(2)}% / {derived.fxState.spotSoraPct.toFixed(2)}%
-            </span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">S&amp;P 500</span>
-            <span className="font-semibold text-white">
-              {BASELINE_ANCHORS.sp500.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-            </span>
-            <span className="text-slate-400">({BASELINE_ANCHORS.sp500FwdPe.toFixed(1)}x)</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">SG STI</span>
-            <span className="font-semibold text-white">
-              {BASELINE_ANCHORS.sgSti.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-slate-400">VIX</span>
-            <span className="font-semibold text-amber-300">{BASELINE_ANCHORS.vix.toFixed(2)}</span>
+
+          <div
+            className="market-ticker-viewport relative flex-1 overflow-hidden"
+            title="Hover to pause Market Data ticker"
+          >
+            {/* Subtle edge fade masks */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-slate-950 to-transparent z-10"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-slate-950 to-transparent z-10"
+            />
+
+            <div className="market-ticker-track">
+              {[0, 1].map((dupIdx) => (
+                <div
+                  key={dupIdx}
+                  aria-hidden={dupIdx === 1}
+                  className="flex items-center shrink-0"
+                >
+                  {marketDataItems.map((item) => (
+                    <div
+                      key={`${dupIdx}-${item.label}`}
+                      className="flex items-center gap-1.5 shrink-0 px-3"
+                    >
+                      <span className="text-slate-400">{item.label}</span>
+                      <span
+                        className={`font-semibold ${
+                          item.highlightClass ?? 'text-white'
+                        }`}
+                      >
+                        {item.value}
+                      </span>
+                      {item.suffix && (
+                        <span className="text-slate-400">{item.suffix}</span>
+                      )}
+                      <span
+                        aria-hidden="true"
+                        className="text-slate-700 pl-3 select-none"
+                      >
+                        |
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -129,7 +129,7 @@ export function SnapshotHistoryCard() {
             </p>
             {auditLog.length === 0 ? (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-100 text-slate-500">
-                No overrides logged yet. Click any 5-dot stance in Pillar 3 to record an audit entry.
+                No overrides logged yet. Click any 5-dot stance in 03 House View to record an audit entry.
               </div>
             ) : (
               auditLog.map((entry) => (

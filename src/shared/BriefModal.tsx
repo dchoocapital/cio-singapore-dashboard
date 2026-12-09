@@ -110,19 +110,19 @@ export function generateCioBriefMarkdown(
     `- **3-Year Regime Trajectory:** ${trajectorySummary}`,
     `- **Soft Regime Probabilities:** Reflation ${regime.regimeProbabilities.reflation}% | Goldilocks ${regime.regimeProbabilities.goldilocks}% | Stagflation ${regime.regimeProbabilities.stagflation}% | Slowdown ${regime.regimeProbabilities.slowdown}%`,
     ...(overriddenIndicators
-      ? [`- **Active Pillar 1 What-If Shocks:** ${overriddenIndicators}`]
+      ? [`- **Active 01 Macro What-If Shocks:** ${overriddenIndicators}`]
       : []),
     `- **Systemic Stress Index (2A):** ${crisis.score}/100 (${crisis.band} • ${crisis.contagionLabel}) — ${stressChannelSummary} | SGD Carry Watch: ${crisis.sgdCarryWatch.valueText}`,
     `- **Cross-Asset RORO Appetite (2B):** ${roro.score}/100 (${roro.regimeLabel} • ${roro.breadth.summary}) | ${roro.goldDecoupling.label} (Gold ${roro.goldDecoupling.formattedValue} vs 200D)`,
     `- **2D Risk Posture:** ${riskPosture.label} — ${riskPosture.guidance}`,
     ...(overriddenRiskSignals
-      ? [`- **Active Pillar 2 Risk Overrides:** ${overriddenRiskSignals}`]
+      ? [`- **Active 02 Risk Overrides:** ${overriddenRiskSignals}`]
       : []),
     ``,
     `## 2. CIO House View Matrix (Tactical 6–12M | Strategic 3–5Y)`,
     ...assetLines,
     ...(overriddenHouseViewIndicators
-      ? [`- **Active Pillar 3 Indicator What-Ifs:** ${overriddenHouseViewIndicators}`]
+      ? [`- **Active 03 House View Indicator What-Ifs:** ${overriddenHouseViewIndicators}`]
       : []),
     ``,
     `## 3. Currency & Multi-Tenor FX Hedge Cost (Exact OIS CIP — Active Tenor: ${fxState.activeTenor} | Snapshot As Of: ${BASELINE_ANCHORS.asOf})`,
@@ -131,7 +131,7 @@ export function generateCioBriefMarkdown(
     `- **Tenor Execution (1Y vs. 3M Roll, incl. 3 bps 3M roll friction):** USD/SGD **${fxState.usdExecution.recommendation}** (${fmtBps(fxState.usdExecution.lockIn1yVsRoll3mBps)}) | AUD/SGD **${fxState.audExecution.recommendation}** (${fmtBps(fxState.audExecution.lockIn1yVsRoll3mBps)})`,
     `- **12M Monthly Hedge Cost Trend (Jan–Dec 2026, ${fxState.activeTenor}):** USD/SGD Avg ${fmtRet(usdActiveTrend.avg12mPct)} (Range ${fmtRet(usdActiveTrend.min12mPct)}–${fmtRet(usdActiveTrend.max12mPct)}, MoM ${fmtBps(usdActiveTrend.momChangeBps)}) | AUD/SGD Avg ${fmtRet(audActiveTrend.avg12mPct)} (Range ${fmtRet(audActiveTrend.min12mPct)}–${fmtRet(audActiveTrend.max12mPct)}, MoM ${fmtBps(audActiveTrend.momChangeBps)})`,
     ...(oisOverrideSummary
-      ? [`- **Active Pillar 4 OIS Overrides:** ${oisOverrideSummary}`]
+      ? [`- **Active 04 FX Hedge OIS Overrides:** ${oisOverrideSummary}`]
       : []),
     ``,
     `| Tenor | USD/SGD Fwd (Pips) | USD/SGD Exact CIP | AUD/SGD Fwd (Pips) | AUD/SGD Exact CIP |`,

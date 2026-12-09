@@ -389,7 +389,7 @@ export const useCioStore = create<CioStoreState>()(
             regimeIndicatorOverrides: next,
             toastMessage:
               applied > 0
-                ? `Imported ${applied} macro indicator${applied > 1 ? 's' : ''} into Pillar 1`
+                ? `Imported ${applied} macro indicator${applied > 1 ? 's' : ''} into 01 Macro`
                 : state.toastMessage,
           };
         }),
@@ -397,7 +397,7 @@ export const useCioStore = create<CioStoreState>()(
       resetRegime: () =>
         set({
           regimeIndicatorOverrides: {},
-          toastMessage: 'Pillar 1 indicators reset to Dec 5, 2026 baseline',
+          toastMessage: '01 Macro indicators reset to Dec 5, 2026 baseline',
         }),
 
       setRiskIndicator: (indicatorId, value) =>
@@ -441,7 +441,7 @@ export const useCioStore = create<CioStoreState>()(
             activeRiskEpisodeId: null,
             toastMessage:
               applied > 0
-                ? `Imported ${applied} risk signal${applied > 1 ? 's' : ''} into Pillar 2`
+                ? `Imported ${applied} risk signal${applied > 1 ? 's' : ''} into 02 Risk`
                 : state.toastMessage,
           };
         }),
@@ -461,7 +461,7 @@ export const useCioStore = create<CioStoreState>()(
         set({
           riskIndicatorOverrides: {},
           activeRiskEpisodeId: null,
-          toastMessage: 'Pillar 2 stress & RORO signals reset to Dec 5, 2026 baseline',
+          toastMessage: '02 Risk stress & RORO signals reset to Dec 5, 2026 baseline',
         }),
 
       setFxParam: (key, value) =>
@@ -513,7 +513,7 @@ export const useCioStore = create<CioStoreState>()(
             oisCurveOverrides: next,
             toastMessage:
               applied > 0
-                ? `Imported ${applied} OIS curve quote${applied > 1 ? 's' : ''} into Pillar 4`
+                ? `Imported ${applied} OIS curve quote${applied > 1 ? 's' : ''} into 04 FX Hedge`
                 : state.toastMessage,
           };
         }),
@@ -706,7 +706,7 @@ export const useCioStore = create<CioStoreState>()(
             houseViewIndicatorOverrides: next,
             toastMessage:
               applied > 0
-                ? `Imported ${applied} asset indicator${applied > 1 ? 's' : ''} into Pillar 3`
+                ? `Imported ${applied} asset indicator${applied > 1 ? 's' : ''} into 03 House View`
                 : state.toastMessage,
           };
         }),
@@ -716,7 +716,7 @@ export const useCioStore = create<CioStoreState>()(
           if (!assetId) {
             return {
               houseViewIndicatorOverrides: {},
-              toastMessage: 'Pillar 3 asset indicators reset to Dec 5, 2026 baseline',
+              toastMessage: '03 House View asset indicators reset to Dec 5, 2026 baseline',
             };
           }
           const next = { ...state.houseViewIndicatorOverrides };

@@ -33,23 +33,23 @@ export interface TenorOisQuote {
 }
 
 /**
- * Live Early-December 2026 Market OIS Curve & Cross-Currency Basis Quotes (1M, 3M, 6M, 1Y).
- * Calibrated to verified interdealer swap & FX forward markets:
- *  - USD SOFR OIS (BlueGamma Dec 7, 2026): 4.19% / 4.28% / 4.38% / 4.51% (upward-sloping)
- *  - SGD SORA OIS (BlueGamma early Dec 2026): 1.62% / 1.71% / 1.73% / 1.77%
- *  - AUD AONIA OIS (RBA 4.85% hold Dec 8; MacroMicro / Cbonds): 4.84% / 4.88% / 4.88% / 4.83%
- *  - USD/SGD 1Y basis (-13 bps) matches live FXEmpire 1Y forward points (-356 pips / -2.75% p.a.)
+ * Live Mid-December 2026 Market OIS Curve & Cross-Currency Basis Quotes (1M, 3M, 6M, 1Y).
+ * Calibrated to verified interdealer swap & FX forward markets as of Dec 11, 2026:
+ *  - USD SOFR OIS (BlueGamma post-Dec 10 FOMC +25 bps hike): 4.24% / 4.32% / 4.41% / 4.49%
+ *  - SGD SORA OIS (BlueGamma Dec 11, 2026): 1.67% / 1.72% / 1.74% / 1.77%
+ *  - AUD AONIA OIS (RBA 4.85% hold Dec 8; MacroMicro / Cbonds): 4.84% / 4.86% / 4.84% / 4.78%
+ *  - USD/SGD 1Y basis (-12 bps) matches live FXEmpire 1Y forward points (-352.5 pips / -2.72% p.a.)
  */
 export const FX_OIS_CURVE_DEC2026: readonly TenorOisQuote[] = [
   {
     tenor: '1M',
     label: '1M OIS / Fwd',
-    shortNote: 'Dec 10 FOMC + Dec 31 Turn',
+    shortNote: 'Post-Dec 10 Hike + Year-End Turn',
     months: 1,
     yearFraction: 1 / 12,
-    sofrOisPct: 4.19,
+    sofrOisPct: 4.24,
     rbaOisPct: 4.84,
-    soraOisPct: 1.62,
+    soraOisPct: 1.67,
     usdSgdBasisBps: -14,
     audSgdBasisBps: -10,
   },
@@ -59,9 +59,9 @@ export const FX_OIS_CURVE_DEC2026: readonly TenorOisQuote[] = [
     shortNote: 'Q1 2027 Roll Benchmark',
     months: 3,
     yearFraction: 0.25,
-    sofrOisPct: 4.28,
-    rbaOisPct: 4.88,
-    soraOisPct: 1.71,
+    sofrOisPct: 4.32,
+    rbaOisPct: 4.86,
+    soraOisPct: 1.72,
     usdSgdBasisBps: -10,
     audSgdBasisBps: -8,
   },
@@ -71,9 +71,9 @@ export const FX_OIS_CURVE_DEC2026: readonly TenorOisQuote[] = [
     shortNote: 'Mid-2027 Policy Path',
     months: 6,
     yearFraction: 0.5,
-    sofrOisPct: 4.38,
-    rbaOisPct: 4.88,
-    soraOisPct: 1.73,
+    sofrOisPct: 4.41,
+    rbaOisPct: 4.84,
+    soraOisPct: 1.74,
     usdSgdBasisBps: -11,
     audSgdBasisBps: -7,
   },
@@ -83,10 +83,10 @@ export const FX_OIS_CURVE_DEC2026: readonly TenorOisQuote[] = [
     shortNote: '1Y OIS Lock-In Anchor',
     months: 12,
     yearFraction: 1.0,
-    sofrOisPct: 4.51,
-    rbaOisPct: 4.83,
+    sofrOisPct: 4.49,
+    rbaOisPct: 4.78,
     soraOisPct: 1.77,
-    usdSgdBasisBps: -13,
+    usdSgdBasisBps: -12,
     audSgdBasisBps: -6,
   },
 ] as const;
@@ -330,12 +330,12 @@ export const FX_MONTHLY_OIS_HISTORY_2026: readonly MonthlyOisSnapshot[] = [
   {
     monthIso: '2026-12',
     label: 'Dec 26',
-    policyNote: 'Live Dec 2026 OIS: SOFR 4.19–4.51%, SORA 1.62–1.77%, RBA 4.85% hold (Dec 8)',
+    policyNote: 'Live Dec 11 OIS: FOMC +25 bps (4.00–4.25%), SOFR 4.24–4.49%, SORA 1.67–1.77%, RBA 4.85% hold',
     quotes: {
-      '1M': { sofrOisPct: 4.19, rbaOisPct: 4.84, soraOisPct: 1.62, usdSgdBasisBps: -14, audSgdBasisBps: -10 },
-      '3M': { sofrOisPct: 4.28, rbaOisPct: 4.88, soraOisPct: 1.71, usdSgdBasisBps: -10, audSgdBasisBps: -8 },
-      '6M': { sofrOisPct: 4.38, rbaOisPct: 4.88, soraOisPct: 1.73, usdSgdBasisBps: -11, audSgdBasisBps: -7 },
-      '1Y': { sofrOisPct: 4.51, rbaOisPct: 4.83, soraOisPct: 1.77, usdSgdBasisBps: -13, audSgdBasisBps: -6 },
+      '1M': { sofrOisPct: 4.24, rbaOisPct: 4.84, soraOisPct: 1.67, usdSgdBasisBps: -14, audSgdBasisBps: -10 },
+      '3M': { sofrOisPct: 4.32, rbaOisPct: 4.86, soraOisPct: 1.72, usdSgdBasisBps: -10, audSgdBasisBps: -8 },
+      '6M': { sofrOisPct: 4.41, rbaOisPct: 4.84, soraOisPct: 1.74, usdSgdBasisBps: -11, audSgdBasisBps: -7 },
+      '1Y': { sofrOisPct: 4.49, rbaOisPct: 4.78, soraOisPct: 1.77, usdSgdBasisBps: -12, audSgdBasisBps: -6 },
     },
   },
 ] as const;

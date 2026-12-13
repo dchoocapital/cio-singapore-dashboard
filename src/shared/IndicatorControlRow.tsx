@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { formatShortAsOf } from '../data/baselineDec2026';
 
 export interface IndicatorControlRowProps {
   testId?: string;
@@ -46,7 +47,7 @@ export function IndicatorControlRow({
   zBadgeToneClassName,
   isOverridden,
   showResetButton = true,
-  resetTitle = 'Reset to Dec 5 baseline',
+  resetTitle = `Reset to ${formatShortAsOf()} baseline`,
   onReset,
   readOnly = false,
   readOnlySummary,
@@ -60,6 +61,34 @@ export function IndicatorControlRow({
   historyContext,
   provenanceText,
 }: IndicatorControlRowProps) {
+  const formattedExternal = Number.isFinite(value)
+    ? String(Number(value.toFixed(decimals)))
+    : '';
+  const [draftText, setDraftText] = useState<string>(formattedExternal);
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setDraftText(formattedExternal);
+    }
+  }, [formattedExternal, isFocused]);
+
+  const commitDraft = () => {
+    const trimmed = draftText.trim();
+    if (!trimmed) {
+      setDraftText(formattedExternal);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      const clamped = Math.min(max, Math.max(min, parsed));
+      onChange?.(clamped);
+      setDraftText(String(Number(clamped.toFixed(decimals))));
+    } else {
+      setDraftText(formattedExternal);
+    }
+  };
+
   return (
     <div
       data-testid={testId}
@@ -130,16 +159,52 @@ export function IndicatorControlRow({
           />
           <div className="flex items-center gap-1 shrink-0">
             <input
-              type="number"
+              type="text"
+              inputMode="decimal"
               aria-label={`${name} numeric input`}
-              min={min}
-              max={max}
-              step={step}
-              value={Number(value.toFixed(decimals))}
+              value={draftText}
+              onFocus={() => setIsFocused(true)}
+              onBlur={() => {
+                setIsFocused(false);
+                commitDraft();
+              }}
               onChange={(e) => {
-                const parsed = parseFloat(e.target.value);
+                const raw = e.target.value;
+                setDraftText(raw);
+                const trimmed = raw.trim();
+                // Allow intermediate typing states ('', '-', '.', '-.', '4.') without snapping back
+                if (
+                  trimmed === '' ||
+                  trimmed === '-' ||
+                  trimmed === '.' ||
+                  trimmed === '-.' ||
+                  trimmed.endsWith('.')
+                ) {
+                  return;
+                }
+                const parsed = Number(trimmed);
                 if (Number.isFinite(parsed)) {
                   onChange?.(parsed);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitDraft();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setDraftText(formattedExternal);
+                  setIsFocused(false);
+                  e.currentTarget.blur();
+                } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  const delta = e.key === 'ArrowUp' ? step : -step;
+                  const baseVal = Number.isFinite(Number(draftText))
+                    ? Number(draftText)
+                    : value;
+                  const next = Math.min(max, Math.max(min, baseVal + delta));
+                  const rounded = Number(next.toFixed(decimals));
+                  onChange?.(rounded);
+                  setDraftText(String(rounded));
                 }
               }}
               className="w-16 px-1.5 py-0.5 rounded border border-slate-200 text-right font-mono text-[11px] font-semibold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-400"

@@ -1,3 +1,5 @@
+import { BASELINE_ANCHORS } from './baselineDec2026';
+
 export type RiskEngineId = 'stress' | 'roro' | 'monitor';
 export type RoroDomainId = 'equityInternals' | 'apacAppetite' | 'creditCyclicals' | 'fxHavens';
 
@@ -67,7 +69,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'idx',
     decimals: 2,
     scale: 'log',
-    currentValue: 19.74,
+    currentValue: 23.25,
     mean10Y: 17.5,
     std10Y: 0.36,
     polarity: 1,
@@ -77,7 +79,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 0.25,
     source: 'CBOE / FRED',
     seriesCode: 'FRED:VIXCLS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'vix-term',
@@ -89,7 +91,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'ratio',
     decimals: 2,
     scale: 'linear',
-    currentValue: 0.94,
+    currentValue: 0.9,
     mean10Y: 0.89,
     std10Y: 0.1,
     polarity: 1,
@@ -99,7 +101,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 0.01,
     source: 'CBOE / FRED',
     seriesCode: 'FRED:VIXCLS/VXVCLS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'move',
@@ -111,7 +113,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'idx',
     decimals: 1,
     scale: 'log',
-    currentValue: 102.0,
+    currentValue: 87.6,
     mean10Y: 82.0,
     std10Y: 0.32,
     polarity: 1,
@@ -121,7 +123,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 1,
     source: 'ICE BofA',
     seriesCode: 'YAHOO:^MOVE',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'us-hy-oas',
@@ -133,7 +135,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 368,
+    currentValue: 376,
     mean10Y: 420,
     std10Y: 0.35,
     polarity: 1,
@@ -143,7 +145,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'asia-hy-oas',
@@ -155,7 +157,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 445,
+    currentValue: 417,
     mean10Y: 510,
     std10Y: 0.34,
     polarity: 1,
@@ -165,7 +167,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / JACI',
     seriesCode: 'FRED:BAMLEMHBHYCRPIOAS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'usd-sgd-funding',
@@ -177,7 +179,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'linear',
-    currentValue: 14,
+    currentValue: 15,
     mean10Y: 18,
     std10Y: 22,
     polarity: 1,
@@ -187,7 +189,7 @@ export const STRESS_INDICATORS: RiskIndicatorDef[] = [
     step: 2,
     source: 'Fed / MAS + P4 Basis',
     seriesCode: 'FRED:DCPF3M-DGS3MO+CCS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 ];
 
@@ -209,7 +211,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 4.2,
+    currentValue: -4.0,
     mean10Y: 3.8,
     std10Y: 7.5,
     polarity: 1,
@@ -219,7 +221,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'S&P / FRED',
     seriesCode: 'FRED:SP500_200D',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'cyclical-def',
@@ -233,7 +235,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 2.2,
+    currentValue: -12.5,
     mean10Y: 0.5,
     std10Y: 6.0,
     polarity: 1,
@@ -243,7 +245,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'Invesco / S&P',
     seriesCode: 'YAHOO:SPHB/SPLV_3M',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 
   // 2. APAC / EM Risk Appetite (20%)
@@ -259,7 +261,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 6.5,
+    currentValue: -7.5,
     mean10Y: 1.5,
     std10Y: 8.5,
     polarity: 1,
@@ -269,7 +271,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'MSCI / iShares',
     seriesCode: 'YAHOO:AAXJ_200D',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'sti-200d',
@@ -283,7 +285,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 2.1,
+    currentValue: -9.0,
     mean10Y: 1.0,
     std10Y: 6.0,
     polarity: 1,
@@ -293,7 +295,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'SGX / FTSE',
     seriesCode: 'YAHOO:^STI_200D',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 
   // 3. Credit & Real-Economy Cyclicals (25%)
@@ -309,7 +311,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 0,
     signed: true,
     scale: 'linear',
-    currentValue: 18,
+    currentValue: 62,
     mean10Y: 0,
     std10Y: 65,
     polarity: -1,
@@ -319,7 +321,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2_3M',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'copper-3m',
@@ -333,7 +335,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 3.8,
+    currentValue: -17.6,
     mean10Y: 1.0,
     std10Y: 8.5,
     polarity: 1,
@@ -343,7 +345,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'COMEX Futures',
     seriesCode: 'YAHOO:HG=F_3M',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 
   // 4. FX Carry & Safe-Haven Flows (25%)
@@ -359,7 +361,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 2.4,
+    currentValue: -5.6,
     mean10Y: 0.5,
     std10Y: 5.0,
     polarity: 1,
@@ -369,7 +371,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.5,
     source: 'FRED FX Cross',
     seriesCode: 'FRED:DEXUSAL*DEXJPUS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'dxy-3m',
@@ -383,7 +385,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 1.6,
+    currentValue: 1.2,
     mean10Y: 0.3,
     std10Y: 2.5,
     polarity: -1,
@@ -393,7 +395,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
     step: 0.2,
     source: 'Federal Reserve / FRED',
     seriesCode: 'FRED:DTWEXBGS_3M',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 ];
 
@@ -405,7 +407,7 @@ export const RORO_INDICATORS: RiskIndicatorDef[] = [
 export const GOLD_MONITOR_INDICATOR: RiskIndicatorDef = {
   id: 'gold-200d',
   engine: 'monitor',
-  name: 'Gold ($3,634) vs. 200D SMA',
+  name: `Gold ($${Math.round(BASELINE_ANCHORS.goldPrice).toLocaleString('en-US')}) vs. 200D SMA`,
   shortName: 'Gold vs 200D',
   channel: 'Safe Haven',
   region: 'Global',
@@ -413,17 +415,17 @@ export const GOLD_MONITOR_INDICATOR: RiskIndicatorDef = {
   decimals: 1,
   signed: true,
   scale: 'linear',
-  currentValue: 14.5,
+  currentValue: -14.3,
   mean10Y: 4.0,
   std10Y: 7.5,
   polarity: 1,
   weight: 0,
-  min: -15,
+  min: -20,
   max: 30,
   step: 0.5,
   source: 'LBMA / COMEX',
   seriesCode: 'YAHOO:GC=F_200D',
-  asOf: 'Dec 5, 2026',
+  asOf: 'Dec 11, 2026',
 };
 
 export const ALL_RISK_INDICATORS: RiskIndicatorDef[] = [

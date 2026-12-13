@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "refresh:macro": "node --experimental-strip-types scripts/refreshMacroData.ts",
     "refresh:risk": "node --experimental-strip-types scripts/refreshRiskData.ts",
-    "refresh:house-view": "node --experimental-strip-types scripts/refreshHouseViewData.ts"
+    "refresh:house-view": "node --experimental-strip-types scripts/refreshHouseViewData.ts",
+    "refresh:fx": "node --experimental-strip-types scripts/refreshFxData.ts",
+    "refresh:all": "node --experimental-strip-types scripts/refreshAllMarketData.ts"
   },
   "dependencies": {
     "chart.js": "^4.4.7",

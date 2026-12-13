@@ -1,13 +1,17 @@
 import {
+  BASELINE_ANCHORS,
   DEFAULT_FX,
   type AssetDefinition,
   type FourFactorScores,
   type MomDirection,
   type StrategicStance,
 } from '../../data/baselineDec2026';
+import { FX_OIS_CURVE_DEC2026 } from '../../data/fxCurveDec2026';
+import { DEFAULT_REGIME_INDICATOR_VALUES } from '../../data/regimeIndicatorsDec2026';
 import {
   DEFAULT_HOUSE_VIEW_INDICATOR_VALUES,
   DERIVED_PC_ILLIQ_PREM_META,
+  DERIVED_SG_EARNINGS_CYCLE_META,
   DERIVED_SG_REAL_YIELD_META,
   DERIVED_US_ERP_META,
   formatHouseViewIndicatorValue,
@@ -21,6 +25,7 @@ import {
   BASELINE_GROWTH_SCORE,
   BASELINE_INFLATION_POLICY_SCORE,
   BASELINE_LIQUIDITY_SCORE,
+  BASELINE_REGIME_OUTPUT,
 } from '../p1-regime/model';
 import {
   BASELINE_CRISIS_SCORE,
@@ -43,7 +48,42 @@ export const FACTOR_WEIGHTS = {
 
 export const NEUTRAL_P1_SCORE = 50;
 export const NEUTRAL_STRESS_SCORE = 25;
-export const DEFAULT_SG_CORE_CPI_PCT = 1.9;
+export const NEUTRAL_RORO_SCORE = 50;
+export const DEFAULT_SG_CORE_CPI_PCT = DEFAULT_REGIME_INDICATOR_VALUES['sg-core-cpi'];
+const BASELINE_1Y_SOFR_OIS_PCT =
+  FX_OIS_CURVE_DEC2026.find((q) => q.tenor === '1Y')?.sofrOisPct ??
+  FX_OIS_CURVE_DEC2026[FX_OIS_CURVE_DEC2026.length - 1].sofrOisPct;
+
+export type WeightRegimeId =
+  | 'standard'
+  | 'crisis-value-trap'
+  | 'crisis-flight-to-quality';
+
+export interface ActiveFactorWeights {
+  macro: number;
+  fundamentals: number;
+  valuation: number;
+  momentum: number;
+  regime: WeightRegimeId;
+}
+
+/** Equity sleeves whose own 200D SMA also sits inside Pillar 2B RORO (deduplicate RORO overlap) */
+const OWN_INDEX_RORO_ASSETS = new Set(['eq-us', 'eq-asia', 'eq-sg']);
+const OWN_INDEX_RORO_DEDUP_SCALE = 0.75;
+
+/** Strict numeric parser rejecting null, empty strings, booleans, and non-finite values */
+export function parseStrictFiniteNumber(v: unknown): number | null {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v : null;
+  }
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
 
 export {
   BASELINE_GROWTH_SCORE,
@@ -129,15 +169,19 @@ export interface HouseViewComputedRow {
   asset: AssetDefinition;
   factors: FourFactorScores;
   factorBreakdowns: Record<keyof FourFactorScores, FactorDetailBreakdown>;
+  weightRegime: WeightRegimeId;
   compositeScore: number;
   modelStance: number;
   effectiveStance: number;
   isOverridden: boolean;
+  /** True whenever a non-null manual tacticalOverride is stored, even if model has converged to match it */
+  isPinned: boolean;
   overrideDelta: number;
   strategic: StrategicStance;
   mom: MomDirection;
   driver: string;
   effectiveLocalYield: number | null;
+  dynamicSubLabel: string;
   dynamicMetricLabel: string;
   dynamicMetricSubnote: string | null;
   hasIndicatorOverrides: boolean;
@@ -188,26 +232,87 @@ export function computeHouseViewIndicatorZ(
 }
 
 /**
- * Weighted 4-factor score on [-2, +2]:
- * Score = 0.25*M + 0.30*F + 0.25*V + 0.20*T
+ * Resolves active 4-factor weights, applying:
+ * 1. Systemic Crisis Value-Trap / Falling-Knife Damper (crisisScore >= 66, risk-exposed sleeve, T <= -1.0):
+ *    M: 0.35, F: 0.30, V: 0.10, T: 0.25 (avoids catching falling knives on cheap distressed multiples/OAS).
+ * 2. Deflationary Flight-to-Quality Duration Weighting (crisisScore >= 66, inflationPolicyScore >= 50,
+ *    safe-haven Gov Rates rallying T >= +1.0): M: 0.35, F: 0.20, V: 0.20, T: 0.25.
  */
-export function computeFourFactorScore(factors: FourFactorScores): number {
+export function resolveFactorWeights(params?: {
+  asset?: AssetDefinition;
+  crisisScore?: number;
+  inflationPolicyScore?: number;
+  effectiveCrisisBeta?: number;
+  momentumScore?: number;
+}): ActiveFactorWeights {
+  if (!params || !params.asset) {
+    return { ...FACTOR_WEIGHTS, regime: 'standard' };
+  }
+  const {
+    asset,
+    crisisScore = BASELINE_CRISIS_SCORE,
+    inflationPolicyScore = BASELINE_INFLATION_POLICY_SCORE,
+    effectiveCrisisBeta = asset.crisisBeta,
+    momentumScore = 0,
+  } = params;
+
+  if (crisisScore >= 66 && effectiveCrisisBeta < 0 && momentumScore <= -0.5) {
+    return {
+      macro: 0.35,
+      fundamentals: 0.3,
+      valuation: 0.1,
+      momentum: 0.25,
+      regime: 'crisis-value-trap',
+    };
+  }
+
+  if (
+    asset.sleeve === 'Gov Rates' &&
+    crisisScore >= 66 &&
+    inflationPolicyScore >= 50 &&
+    effectiveCrisisBeta > 0 &&
+    momentumScore >= 1.0
+  ) {
+    return {
+      macro: 0.35,
+      fundamentals: 0.2,
+      valuation: 0.2,
+      momentum: 0.25,
+      regime: 'crisis-flight-to-quality',
+    };
+  }
+
+  return { ...FACTOR_WEIGHTS, regime: 'standard' };
+}
+
+/**
+ * Weighted 4-factor score on [-2, +2]:
+ * Default: Score = 0.25*M + 0.30*F + 0.25*V + 0.20*T
+ */
+export function computeFourFactorScore(
+  factors: FourFactorScores,
+  weights: Pick<
+    ActiveFactorWeights,
+    'macro' | 'fundamentals' | 'valuation' | 'momentum'
+  > = FACTOR_WEIGHTS
+): number {
   const m = clampFactor(factors.macro);
   const f = clampFactor(factors.fundamentals);
   const v = clampFactor(factors.valuation);
   const t = clampFactor(factors.momentum);
 
   const score =
-    FACTOR_WEIGHTS.macro * m +
-    FACTOR_WEIGHTS.fundamentals * f +
-    FACTOR_WEIGHTS.valuation * v +
-    FACTOR_WEIGHTS.momentum * t;
+    weights.macro * m +
+    weights.fundamentals * f +
+    weights.valuation * v +
+    weights.momentum * t;
 
   return Number(score.toFixed(3));
 }
 
 /**
  * Maps weighted 4-factor score on [-2, +2] to 5-dot conviction index (0-4):
+ * Non-finite inputs fail safe to 2 (Neutral).
  * < -1.0 -> 0 (Strong UW)
  * [-1.0, -0.35) -> 1 (UW)
  * [-0.35, 0.35] -> 2 (Neutral)
@@ -215,6 +320,7 @@ export function computeFourFactorScore(factors: FourFactorScores): number {
  * > 1.0 -> 4 (Strong OW)
  */
 export function mapScoreToFiveDot(score: number): number {
+  if (!Number.isFinite(score)) return 2;
   if (score < -1.0) return 0;
   if (score < -0.35) return 1;
   if (score <= 0.35) return 2;
@@ -298,6 +404,9 @@ function evaluateAssetFactorIndicators(params: {
   sg10yYield: number;
   us10yYield: number;
   sgCoreCpiPct: number;
+  crisisScore: number;
+  macroGrowthScore: number;
+  microEarningsScore?: number;
 }): {
   weightedScore: number;
   indicators: ComputedHouseViewIndicator[];
@@ -313,6 +422,9 @@ function evaluateAssetFactorIndicators(params: {
     sg10yYield,
     us10yYield,
     sgCoreCpiPct,
+    crisisScore,
+    macroGrowthScore,
+    microEarningsScore,
   } = params;
 
   const assetFactorDefs = defs.filter(
@@ -335,23 +447,58 @@ function evaluateAssetFactorIndicators(params: {
 
     if (def.transform === 'sgd-hedged-pickup') {
       const calc = computeAssetHedgedYield(value, asset.ccy, fxState);
-      evaluatedValue = calc ? calc.pickupVsSg10yBps : 0;
-      liveBadgeText = `Live P4 CIP: ${evaluatedValue >= 0 ? '+' : ''}${Math.round(
-        evaluatedValue
-      )} bps vs SG`;
+      const rawPickupBps = calc ? calc.pickupVsSg10yBps : 0;
+      let edlBps = 0;
+      if (asset.id === 'cr-hy') {
+        const hyOas = getResolvedIndicatorValue('hy-oas', overrides, defsById);
+        edlBps = Math.round(
+          Math.max(0, (hyOas - 400) * 0.85) + Math.max(0, (crisisScore - 50) * 6)
+        );
+      } else if (asset.id === 'cr-ig') {
+        const igOas = getResolvedIndicatorValue('ig-oas', overrides, defsById);
+        edlBps = Math.round(
+          Math.max(0, (igOas - 135) * 2.0) + Math.max(0, (crisisScore - 55) * 4.5)
+        );
+      }
+      evaluatedValue = rawPickupBps - edlBps;
+      liveBadgeText =
+        edlBps > 0
+          ? `Loss-Adj CIP: ${rawPickupBps >= 0 ? '+' : ''}${Math.round(
+              rawPickupBps
+            )} − ${edlBps} EDL = ${evaluatedValue >= 0 ? '+' : ''}${Math.round(
+              evaluatedValue
+            )} bps`
+          : `Live P4 CIP: ${evaluatedValue >= 0 ? '+' : ''}${Math.round(
+              evaluatedValue
+            )} bps vs SG`;
     } else if (def.transform === 'floating-sgd-hedged-pickup') {
       const baseSofr =
         fxState.pcSdlRateMode === 'fixed'
-          ? 4.51
+          ? BASELINE_1Y_SOFR_OIS_PCT
           : fxState.activeFloatingSofrPct;
       const floatingLocalYield = baseSofr + value / 100;
       const calc = computeAssetHedgedYield(floatingLocalYield, asset.ccy, fxState);
-      evaluatedValue = calc ? calc.pickupVsSg10yBps : 0;
-      liveBadgeText = `${
-        fxState.pcSdlRateMode === 'fixed' ? 'Fixed' : `Float ${fxState.activeTenor}`
-      } ${floatingLocalYield.toFixed(2)}% → ${
-        evaluatedValue >= 0 ? '+' : ''
-      }${Math.round(evaluatedValue)} bps vs SG`;
+      const rawPickupBps = calc ? calc.pickupVsSg10yBps : 0;
+      const pcIcr = getResolvedIndicatorValue('pc-icr', overrides, defsById);
+      const covenantEdlBps =
+        pcIcr < 1.35
+          ? Math.round(Math.pow((1.35 - pcIcr) / 0.25, 1.5) * 280)
+          : 0;
+      const crisisEdlBps = Math.round(Math.max(0, (crisisScore - 55) * 4));
+      const totalEdlBps = covenantEdlBps + crisisEdlBps;
+      evaluatedValue = rawPickupBps - totalEdlBps;
+      const modeLabel =
+        fxState.pcSdlRateMode === 'fixed' ? 'Fixed' : `Float ${fxState.activeTenor}`;
+      liveBadgeText =
+        totalEdlBps > 0
+          ? `${modeLabel} ${floatingLocalYield.toFixed(2)}% → ${
+              rawPickupBps >= 0 ? '+' : ''
+            }${Math.round(rawPickupBps)} − ${totalEdlBps} EDL = ${
+              evaluatedValue >= 0 ? '+' : ''
+            }${Math.round(evaluatedValue)} bps`
+          : `${modeLabel} ${floatingLocalYield.toFixed(2)}% → ${
+              evaluatedValue >= 0 ? '+' : ''
+            }${Math.round(evaluatedValue)} bps vs SG`;
     } else if (def.transform === 'sg-curve-roll') {
       evaluatedValue = Math.round((value - fxState.usdSgd.soraPct) * 100);
       liveBadgeText = `Live vs 04 ${fxState.activeTenor} SORA: ${
@@ -363,13 +510,22 @@ function evaluateAssetFactorIndicators(params: {
     }
 
     const scale: HouseViewScale = def.scale ?? 'linear';
-    const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
+    let { rawZ, clampedZ } = computeHouseViewIndicatorZ(
       evaluatedValue,
       def.mean10Y,
       def.std10Y,
       def.polarity,
       scale
     );
+
+    // Non-linear covenant-breach penalty when middle-market borrower ICR drops below 1.35x
+    if (def.id === 'pc-icr' && value < 1.35) {
+      const breachPenalty = ((1.35 - value) / 0.15) * 0.9;
+      rawZ = Number((rawZ - breachPenalty).toFixed(4));
+      clampedZ = Number(Math.max(-2, Math.min(2, rawZ)).toFixed(4));
+      liveBadgeText = `Covenant Stress (<1.35x ICR)`;
+    }
+
     const weightedContribution = Number((def.weight * clampedZ).toFixed(4));
     weightedSum += weightedContribution;
 
@@ -424,12 +580,117 @@ function evaluateAssetFactorIndicators(params: {
     };
   });
 
+  // Companion derived indicator 1b: Regional APAC & Macro Earnings Cycle (60% of eq-sg Fundamentals)
+  if (asset.id === 'eq-sg' && factor === 'fundamentals') {
+    const asiaEpsDef = defsById.get('asia-ntm-eps');
+    const asiaRevDef = defsById.get('asia-eps-rev');
+    const asiaEps = getResolvedIndicatorValue('asia-ntm-eps', overrides, defsById);
+    const asiaRev = getResolvedIndicatorValue('asia-eps-rev', overrides, defsById);
+    const asiaEpsZ = computeHouseViewIndicatorZ(
+      asiaEps,
+      asiaEpsDef?.mean10Y ?? 9.0,
+      asiaEpsDef?.std10Y ?? 6.5,
+      1
+    ).clampedZ;
+    const asiaRevZ = computeHouseViewIndicatorZ(
+      asiaRev,
+      asiaRevDef?.mean10Y ?? 0.5,
+      asiaRevDef?.std10Y ?? 9.0,
+      1
+    ).clampedZ;
+    const baseAsiaEpsZ = computeHouseViewIndicatorZ(
+      asiaEpsDef?.currentValue ?? DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['asia-ntm-eps'],
+      asiaEpsDef?.mean10Y ?? 9.0,
+      asiaEpsDef?.std10Y ?? 6.5,
+      1
+    ).clampedZ;
+    const baseAsiaRevZ = computeHouseViewIndicatorZ(
+      asiaRevDef?.currentValue ?? DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['asia-eps-rev'],
+      asiaRevDef?.mean10Y ?? 0.5,
+      asiaRevDef?.std10Y ?? 9.0,
+      1
+    ).clampedZ;
+
+    const cycleAnchor =
+      microEarningsScore !== undefined && Number.isFinite(microEarningsScore)
+        ? microEarningsScore
+        : macroGrowthScore;
+    const baseCycleAnchor =
+      microEarningsScore !== undefined && Number.isFinite(microEarningsScore)
+        ? BASELINE_REGIME_OUTPUT.microEarningsScore
+        : BASELINE_GROWTH_SCORE;
+    const p1CycleZ = Math.max(-2, Math.min(2, (cycleAnchor - NEUTRAL_P1_SCORE) / 25));
+    const baseP1CycleZ = Math.max(
+      -2,
+      Math.min(2, (baseCycleAnchor - NEUTRAL_P1_SCORE) / 25)
+    );
+    const cycleZ = Number(
+      (0.6 * (0.5 * asiaEpsZ + 0.5 * asiaRevZ) + 0.4 * p1CycleZ).toFixed(2)
+    );
+    const baseCycleZ = Number(
+      (0.6 * (0.5 * baseAsiaEpsZ + 0.5 * baseAsiaRevZ) + 0.4 * baseP1CycleZ).toFixed(2)
+    );
+    const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
+      cycleZ,
+      DERIVED_SG_EARNINGS_CYCLE_META.mean10Y,
+      DERIVED_SG_EARNINGS_CYCLE_META.std10Y,
+      DERIVED_SG_EARNINGS_CYCLE_META.polarity
+    );
+    const weightedContribution = Number(
+      (DERIVED_SG_EARNINGS_CYCLE_META.weight * clampedZ).toFixed(4)
+    );
+    weightedSum += weightedContribution;
+
+    computed.push({
+      id: DERIVED_SG_EARNINGS_CYCLE_META.id,
+      assetId: asset.id,
+      factor,
+      def: null,
+      name: DERIVED_SG_EARNINGS_CYCLE_META.name,
+      shortName: 'APAC/P1 Cycle',
+      channel: DERIVED_SG_EARNINGS_CYCLE_META.channel,
+      region: 'SG',
+      unit: 'idx',
+      decimals: 2,
+      signed: true,
+      scale: 'linear',
+      value: cycleZ,
+      baselineValue: baseCycleZ,
+      evaluatedValue: cycleZ,
+      formattedValue: formatHouseViewIndicatorValue(cycleZ, 'idx', 2, true),
+      formattedEvaluatedValue: formatHouseViewIndicatorValue(cycleZ, 'idx', 2, true),
+      formattedMean10Y: formatHouseViewIndicatorValue(
+        DERIVED_SG_EARNINGS_CYCLE_META.mean10Y,
+        'idx',
+        2,
+        true
+      ),
+      std10Y: DERIVED_SG_EARNINGS_CYCLE_META.std10Y,
+      polarity: DERIVED_SG_EARNINGS_CYCLE_META.polarity,
+      weight: DERIVED_SG_EARNINGS_CYCLE_META.weight,
+      rawZ,
+      clampedZ,
+      weightedContribution,
+      isOverridden: Math.abs(cycleZ - baseCycleZ) >= 0.05,
+      readOnly: true,
+      liveBadgeText: `Derived: APxJ EPS + P1 ${
+        microEarningsScore !== undefined ? 'Micro' : 'Growth'
+      } (${Math.round(cycleAnchor)}/100)`,
+      source: DERIVED_SG_EARNINGS_CYCLE_META.source,
+      seriesCode: DERIVED_SG_EARNINGS_CYCLE_META.seriesCode,
+    });
+  }
+
   // Companion derived indicator 1: US Equity Risk Premium (30% of eq-us Valuation)
   if (asset.id === 'eq-us' && factor === 'valuation') {
     const usFwdPe = getResolvedIndicatorValue('us-fwd-pe', overrides, defsById);
     const erpBps = usFwdPe > 0 ? Math.round((100 / usFwdPe - us10yYield) * 100) : 0;
-    const basePe = defsById.get('us-fwd-pe')?.currentValue ?? 17.1;
-    const baseUs10y = defsById.get('us10y-yield')?.currentValue ?? 4.93;
+    const basePe =
+      defsById.get('us-fwd-pe')?.currentValue ??
+      DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['us-fwd-pe'];
+    const baseUs10y =
+      defsById.get('us10y-yield')?.currentValue ??
+      DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['us10y-yield'];
     const baseErpBps = Math.round((100 / basePe - baseUs10y) * 100);
     const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
       erpBps,
@@ -483,7 +744,9 @@ function evaluateAssetFactorIndicators(params: {
   // Companion derived indicator 2: SG 10Y Real Yield (100% of fi-sg Valuation: SG 10Y - P1 Core CPI)
   if (asset.id === 'fi-sg' && factor === 'valuation') {
     const sgRealYield = Number((sg10yYield - sgCoreCpiPct).toFixed(2));
-    const baseSg10y = defsById.get('sg10y-yield')?.currentValue ?? 2.23;
+    const baseSg10y =
+      defsById.get('sg10y-yield')?.currentValue ??
+      DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['sg10y-yield'];
     const baseSgRealYield = Number((baseSg10y - DEFAULT_SG_CORE_CPI_PCT).toFixed(2));
     const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
       sgRealYield,
@@ -539,8 +802,12 @@ function evaluateAssetFactorIndicators(params: {
     const pcSpreadSofr = getResolvedIndicatorValue('pc-spread-sofr', overrides, defsById);
     const hyOas = getResolvedIndicatorValue('hy-oas', overrides, defsById);
     const illiqPremBps = Math.round(pcSpreadSofr - hyOas);
-    const baseSpread = defsById.get('pc-spread-sofr')?.currentValue ?? 500;
-    const baseHyOas = defsById.get('hy-oas')?.currentValue ?? 368;
+    const baseSpread =
+      defsById.get('pc-spread-sofr')?.currentValue ??
+      DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['pc-spread-sofr'];
+    const baseHyOas =
+      defsById.get('hy-oas')?.currentValue ??
+      DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['hy-oas'];
     const baseIlliqPremBps = Math.round(baseSpread - baseHyOas);
 
     const { rawZ, clampedZ } = computeHouseViewIndicatorZ(
@@ -604,6 +871,42 @@ function evaluateAssetFactorIndicators(params: {
   };
 }
 
+function buildDynamicSubLabel(
+  asset: AssetDefinition,
+  overrides: Record<string, number>,
+  defsById: Map<string, HouseViewIndicatorDef>,
+  fxState: FxModelOutput
+): string {
+  const val = (id: string) => getResolvedIndicatorValue(id, overrides, defsById);
+  switch (asset.id) {
+    case 'eq-us':
+      return `S&P 500 (${BASELINE_ANCHORS.sp500.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })})`;
+    case 'eq-asia':
+      return `MSCI APxJ (${BASELINE_ANCHORS.msciApxj.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })})`;
+    case 'eq-sg':
+      return `STI (${BASELINE_ANCHORS.sgSti.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })})`;
+    case 'cr-ig':
+      return `US / Global IG (OAS ${Math.round(val('ig-oas'))} bps)`;
+    case 'cr-hy':
+      return `US / Global HY (OAS ${Math.round(val('hy-oas'))} bps)`;
+    case 'pc-sdl':
+      return `${
+        fxState.pcSdlRateMode === 'fixed' ? 'Fixed Rate' : 'Floating Rate'
+      } (SOFR + ${Math.round(val('pc-spread-sofr'))} bps)`;
+    default:
+      return asset.sub;
+  }
+}
+
 function buildDynamicMetricLabel(
   asset: AssetDefinition,
   overrides: Record<string, number>,
@@ -643,10 +946,11 @@ function buildDynamicMetricLabel(
     case 'eq-sg': {
       const divYld = val('sg-sti-div-yield');
       const pe = val('sg-sti-pe');
+      const eps = val('sg-sti-ntm-eps');
       const divSpread = Math.round((divYld - sg10yYield) * 100);
       return {
         label: `Div ${divYld.toFixed(2)}% (${divSpread >= 0 ? '+' : ''}${divSpread} bps)`,
-        subnote: `Fwd P/E ${pe.toFixed(1)}x`,
+        subnote: `Fwd P/E ${pe.toFixed(1)}x • NTM EPS ${eps >= 0 ? '+' : ''}${eps.toFixed(1)}%`,
       };
     }
     case 'cr-ig': {
@@ -684,6 +988,7 @@ export function computeAssetFactorBreakdowns(params: {
   macroGrowthScore: number;
   inflationPolicyScore?: number;
   liquidityRealRatesScore?: number;
+  microEarningsScore?: number;
   crisisScore: number;
   roroScore?: number;
   sgCoreCpiPct?: number;
@@ -693,23 +998,49 @@ export function computeAssetFactorBreakdowns(params: {
 }): {
   factors: FourFactorScores;
   breakdowns: Record<keyof FourFactorScores, FactorDetailBreakdown>;
+  activeWeights: ActiveFactorWeights;
   indicatorOverrideCount: number;
   effectiveLocalYield: number | null;
+  dynamicSubLabel: string;
   dynamicMetricLabel: string;
   dynamicMetricSubnote: string | null;
 } {
   const {
     asset,
-    macroGrowthScore,
-    inflationPolicyScore = BASELINE_INFLATION_POLICY_SCORE,
-    liquidityRealRatesScore = BASELINE_LIQUIDITY_SCORE,
-    crisisScore,
-    roroScore = BASELINE_RORO_SCORE,
-    sgCoreCpiPct = DEFAULT_SG_CORE_CPI_PCT,
+    macroGrowthScore: rawGrowthScore,
+    inflationPolicyScore: rawInflScore = BASELINE_INFLATION_POLICY_SCORE,
+    liquidityRealRatesScore: rawLiqScore = BASELINE_LIQUIDITY_SCORE,
+    microEarningsScore: rawMicroScore,
+    crisisScore: rawCrisisScore,
+    roroScore: rawRoroScore = BASELINE_RORO_SCORE,
+    sgCoreCpiPct: rawSgCoreCpi = DEFAULT_SG_CORE_CPI_PCT,
     fxState,
     houseViewIndicatorOverrides = {},
     indicatorDefs = HOUSE_VIEW_INDICATORS,
   } = params;
+
+  const macroGrowthScore = Number.isFinite(rawGrowthScore)
+    ? rawGrowthScore
+    : NEUTRAL_P1_SCORE;
+  const inflationPolicyScore = Number.isFinite(rawInflScore)
+    ? rawInflScore
+    : BASELINE_INFLATION_POLICY_SCORE;
+  const liquidityRealRatesScore = Number.isFinite(rawLiqScore)
+    ? rawLiqScore
+    : BASELINE_LIQUIDITY_SCORE;
+  const microEarningsScore =
+    rawMicroScore !== undefined && Number.isFinite(rawMicroScore)
+      ? rawMicroScore
+      : undefined;
+  const crisisScore = Number.isFinite(rawCrisisScore)
+    ? rawCrisisScore
+    : NEUTRAL_STRESS_SCORE;
+  const roroScore = Number.isFinite(rawRoroScore)
+    ? rawRoroScore
+    : NEUTRAL_RORO_SCORE;
+  const sgCoreCpiPct = Number.isFinite(rawSgCoreCpi)
+    ? rawSgCoreCpi
+    : DEFAULT_SG_CORE_CPI_PCT;
 
   const defsById = new Map(indicatorDefs.map((d) => [d.id, d]));
   const sg10yYield = getResolvedIndicatorValue(
@@ -728,6 +1059,23 @@ export function computeAssetFactorBreakdowns(params: {
       ? { ...fxState, sg10yBenchmarkPct: sg10yYield }
       : fxState;
 
+  // Regime-conditional stock-bond correlation for Gov Rates (P0-4):
+  // In disinflation/deflation (inflationPolicyScore >= 50), Gov Rates keep full safe-haven crisisBeta & RORO hedging.
+  // In inflation shocks (inflationPolicyScore <= 20), stock-bond correlation flips positive so stress & Risk-Off penalize duration.
+  const isGovRates = asset.sleeve === 'Gov Rates';
+  const inflRegimeSign = Math.max(
+    -1,
+    Math.min(1, (inflationPolicyScore - 35) / 15)
+  );
+  const effectiveCrisisBeta = isGovRates
+    ? Number(
+        (inflRegimeSign >= 0
+          ? asset.crisisBeta * inflRegimeSign
+          : -Math.abs(asset.crisisBeta) * Math.abs(inflRegimeSign) * 0.65
+        ).toFixed(3)
+      )
+    : asset.crisisBeta;
+
   // 1. Macro & Regime (M) — Pure neutral-centered derivation from Pillar 1 (vs. 50) & Pillar 2A Stress (vs. 25)
   const growthContrib = Number(
     (asset.growthBeta * ((macroGrowthScore - NEUTRAL_P1_SCORE) / 25)).toFixed(3)
@@ -739,7 +1087,7 @@ export function computeAssetFactorBreakdowns(params: {
     (asset.liquidityBeta * ((liquidityRealRatesScore - NEUTRAL_P1_SCORE) / 25)).toFixed(3)
   );
   const crisisContrib = Number(
-    (asset.crisisBeta * ((crisisScore - NEUTRAL_STRESS_SCORE) / 25)).toFixed(3)
+    (effectiveCrisisBeta * ((crisisScore - NEUTRAL_STRESS_SCORE) / 25)).toFixed(3)
   );
 
   const macroDrivers: MacroDriverAttribution[] = [
@@ -778,12 +1126,15 @@ export function computeAssetFactorBreakdowns(params: {
     },
     {
       id: 'm-p2a-stress',
-      label: 'P2A Systemic Crisis Stress (FSI)',
+      label:
+        isGovRates && inflRegimeSign < 0
+          ? 'P2A Systemic Crisis Stress (Inflation-Shock Beta Flip)'
+          : 'P2A Systemic Crisis Stress (FSI)',
       channel: 'Sys. Stress',
       sourcePillar: 'Pillar 2A',
       currentScore: crisisScore,
       baselineScore: NEUTRAL_STRESS_SCORE,
-      beta: asset.crisisBeta,
+      beta: effectiveCrisisBeta,
       contribution: crisisContrib,
       isShifted: Math.abs(crisisScore - BASELINE_CRISIS_SCORE) >= 1,
     },
@@ -804,6 +1155,9 @@ export function computeAssetFactorBreakdowns(params: {
     sg10yYield,
     us10yYield,
     sgCoreCpiPct,
+    crisisScore,
+    macroGrowthScore,
+    microEarningsScore,
   });
 
   // 3. Valuation vs. History (V)
@@ -817,9 +1171,12 @@ export function computeAssetFactorBreakdowns(params: {
     sg10yYield,
     us10yYield,
     sgCoreCpiPct,
+    crisisScore,
+    macroGrowthScore,
+    microEarningsScore,
   });
 
-  // 4. Trend & Momentum (T) = Bottom-up asset trend indicators + live Pillar 2B RORO overlay
+  // 4. Trend & Momentum (T) = Bottom-up asset trend indicators + live Pillar 2B RORO overlay (centered at 50 neutral)
   const tEval = evaluateAssetFactorIndicators({
     asset,
     factor: 'momentum',
@@ -830,16 +1187,30 @@ export function computeAssetFactorBreakdowns(params: {
     sg10yYield,
     us10yYield,
     sgCoreCpiPct,
+    crisisScore,
+    macroGrowthScore,
+    microEarningsScore,
   });
-  const roroSensitivity = -asset.crisisBeta;
+
+  const rawRoroSensitivity = isGovRates
+    ? inflRegimeSign >= 0
+      ? -asset.crisisBeta * inflRegimeSign
+      : Math.abs(asset.crisisBeta) * Math.abs(inflRegimeSign) * 0.35
+    : -asset.crisisBeta;
+  const roroSensitivity = Number(
+    (OWN_INDEX_RORO_ASSETS.has(asset.id)
+      ? rawRoroSensitivity * OWN_INDEX_RORO_DEDUP_SCALE
+      : rawRoroSensitivity
+    ).toFixed(3)
+  );
   const roroShift = Number(
-    (roroSensitivity * ((roroScore - BASELINE_RORO_SCORE) / 25)).toFixed(3)
+    (roroSensitivity * ((roroScore - NEUTRAL_RORO_SCORE) / 25)).toFixed(3)
   );
   const momentumScore = clampFactor(tEval.weightedScore + roroShift);
 
   const roroOverlay: RoroOverlayAttribution = {
     roroScore,
-    baselineRoroScore: BASELINE_RORO_SCORE,
+    baselineRoroScore: NEUTRAL_RORO_SCORE,
     sensitivity: roroSensitivity,
     shift: roroShift,
     isShifted: Math.abs(roroScore - BASELINE_RORO_SCORE) >= 1,
@@ -852,12 +1223,20 @@ export function computeAssetFactorBreakdowns(params: {
     momentum: momentumScore,
   };
 
+  const activeWeights = resolveFactorWeights({
+    asset,
+    crisisScore,
+    inflationPolicyScore,
+    effectiveCrisisBeta,
+    momentumScore,
+  });
+
   const breakdowns: Record<keyof FourFactorScores, FactorDetailBreakdown> = {
     macro: {
       key: 'macro',
       score: macroScore,
-      weight: FACTOR_WEIGHTS.macro,
-      contribution: Number((macroScore * FACTOR_WEIGHTS.macro).toFixed(3)),
+      weight: activeWeights.macro,
+      contribution: Number((macroScore * activeWeights.macro).toFixed(3)),
       hasOverrides: macroDrivers.some((d) => d.isShifted),
       indicators: [],
       macroDrivers,
@@ -865,24 +1244,26 @@ export function computeAssetFactorBreakdowns(params: {
     fundamentals: {
       key: 'fundamentals',
       score: fEval.weightedScore,
-      weight: FACTOR_WEIGHTS.fundamentals,
-      contribution: Number((fEval.weightedScore * FACTOR_WEIGHTS.fundamentals).toFixed(3)),
+      weight: activeWeights.fundamentals,
+      contribution: Number(
+        (fEval.weightedScore * activeWeights.fundamentals).toFixed(3)
+      ),
       hasOverrides: fEval.indicators.some((i) => i.isOverridden),
       indicators: fEval.indicators,
     },
     valuation: {
       key: 'valuation',
       score: vEval.weightedScore,
-      weight: FACTOR_WEIGHTS.valuation,
-      contribution: Number((vEval.weightedScore * FACTOR_WEIGHTS.valuation).toFixed(3)),
+      weight: activeWeights.valuation,
+      contribution: Number((vEval.weightedScore * activeWeights.valuation).toFixed(3)),
       hasOverrides: vEval.indicators.some((i) => i.isOverridden),
       indicators: vEval.indicators,
     },
     momentum: {
       key: 'momentum',
       score: momentumScore,
-      weight: FACTOR_WEIGHTS.momentum,
-      contribution: Number((momentumScore * FACTOR_WEIGHTS.momentum).toFixed(3)),
+      weight: activeWeights.momentum,
+      contribution: Number((momentumScore * activeWeights.momentum).toFixed(3)),
       hasOverrides: tEval.indicators.some((i) => i.isOverridden) || roroOverlay.isShifted,
       indicators: tEval.indicators,
       roroOverlay,
@@ -893,6 +1274,12 @@ export function computeAssetFactorBreakdowns(params: {
     asset,
     effectiveFxState,
     houseViewIndicatorOverrides
+  );
+  const dynamicSubLabel = buildDynamicSubLabel(
+    asset,
+    houseViewIndicatorOverrides,
+    defsById,
+    effectiveFxState
   );
   const { label: dynamicMetricLabel, subnote: dynamicMetricSubnote } =
     buildDynamicMetricLabel(
@@ -906,9 +1293,11 @@ export function computeAssetFactorBreakdowns(params: {
   return {
     factors,
     breakdowns,
+    activeWeights,
     indicatorOverrideCount:
       fEval.overrideCount + vEval.overrideCount + tEval.overrideCount,
     effectiveLocalYield,
+    dynamicSubLabel,
     dynamicMetricLabel,
     dynamicMetricSubnote,
   };
@@ -947,6 +1336,7 @@ export function computeHouseViewRows(params: {
   macroGrowthScore: number;
   inflationPolicyScore?: number;
   liquidityRealRatesScore?: number;
+  microEarningsScore?: number;
   crisisScore: number;
   roroScore?: number;
   sgCoreCpiPct?: number;
@@ -960,6 +1350,7 @@ export function computeHouseViewRows(params: {
     macroGrowthScore,
     inflationPolicyScore = BASELINE_INFLATION_POLICY_SCORE,
     liquidityRealRatesScore = BASELINE_LIQUIDITY_SCORE,
+    microEarningsScore,
     crisisScore,
     roroScore = BASELINE_RORO_SCORE,
     sgCoreCpiPct = DEFAULT_SG_CORE_CPI_PCT,
@@ -968,10 +1359,17 @@ export function computeHouseViewRows(params: {
     houseViewIndicatorOverrides = {},
   } = params;
 
+  const sg10yDef = HOUSE_VIEW_INDICATORS.find((d) => d.id === 'sg10y-yield');
   const sg10yOverride = houseViewIndicatorOverrides['sg10y-yield'];
-  const effectiveFxState: FxModelOutput = Number.isFinite(sg10yOverride)
-    ? { ...fxState, sg10yBenchmarkPct: sg10yOverride }
-    : fxState;
+  const clampedSg10yOverride = Number.isFinite(sg10yOverride)
+    ? sg10yDef
+      ? Math.min(sg10yDef.max, Math.max(sg10yDef.min, sg10yOverride))
+      : sg10yOverride
+    : null;
+  const effectiveFxState: FxModelOutput =
+    clampedSg10yOverride !== null
+      ? { ...fxState, sg10yBenchmarkPct: clampedSg10yOverride }
+      : fxState;
 
   return assets.map((asset) => {
     const computed = computeAssetFactorBreakdowns({
@@ -979,36 +1377,43 @@ export function computeHouseViewRows(params: {
       macroGrowthScore,
       inflationPolicyScore,
       liquidityRealRatesScore,
+      microEarningsScore,
       crisisScore,
       roroScore,
       sgCoreCpiPct,
       fxState: effectiveFxState,
       houseViewIndicatorOverrides,
     });
-    const compositeScore = computeFourFactorScore(computed.factors);
+    const compositeScore = computeFourFactorScore(
+      computed.factors,
+      computed.activeWeights
+    );
     const modelStance = mapScoreToFiveDot(compositeScore);
 
     const ov = overrides[asset.id];
-    const hasOverride =
+    const isPinned =
       ov !== undefined &&
       ov.tacticalOverride !== null &&
-      ov.tacticalOverride !== modelStance;
-    const effectiveStance =
-      ov && ov.tacticalOverride !== null ? ov.tacticalOverride : modelStance;
+      Number.isFinite(ov.tacticalOverride);
+    const hasOverride = isPinned && ov.tacticalOverride !== modelStance;
+    const effectiveStance = isPinned ? ov.tacticalOverride! : modelStance;
 
     return {
       asset,
       factors: computed.factors,
       factorBreakdowns: computed.breakdowns,
+      weightRegime: computed.activeWeights.regime,
       compositeScore,
       modelStance,
       effectiveStance,
       isOverridden: hasOverride,
+      isPinned,
       overrideDelta: effectiveStance - modelStance,
       strategic: ov?.strategic ?? asset.defaultStrategic,
       mom: ov?.mom ?? asset.defaultMom,
       driver: ov?.driver ?? asset.defaultDriver,
       effectiveLocalYield: computed.effectiveLocalYield,
+      dynamicSubLabel: computed.dynamicSubLabel,
       dynamicMetricLabel: computed.dynamicMetricLabel,
       dynamicMetricSubnote: computed.dynamicMetricSubnote,
       hasIndicatorOverrides: computed.indicatorOverrideCount > 0,
@@ -1061,8 +1466,8 @@ export function parseImportedHouseViewPayload(
           ? (parsed.indicators as Record<string, unknown>)
           : parsed;
       for (const [k, v] of Object.entries(sourceObj)) {
-        const num = typeof v === 'number' ? v : Number(v);
-        if (Number.isFinite(num)) {
+        const num = parseStrictFiniteNumber(v);
+        if (num !== null) {
           rawEntries.push([k.trim(), num]);
         }
       }
@@ -1083,9 +1488,10 @@ export function parseImportedHouseViewPayload(
       const parts = clean.split(/[,\t]/).map((p) => p.trim());
       if (parts.length < 2) continue;
       const key = parts[0].replace(/^["']|["']$/g, '');
-      const num = Number(parts[1].replace(/^["']|["']$/g, ''));
+      const rawVal = parts[1].replace(/^["']|["']$/g, '');
       if (key.toLowerCase() === 'id' || key.toLowerCase() === 'indicator') continue;
-      if (Number.isFinite(num)) {
+      const num = parseStrictFiniteNumber(rawVal);
+      if (num !== null) {
         rawEntries.push([key, num]);
       }
     }

@@ -58,6 +58,11 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
   const { activeTenor, usdMonthlyTrend, audMonthlyTrend } = fxState;
   const activeTrend = trendPair === 'USD/SGD' ? usdMonthlyTrend : audMonthlyTrend;
   const foreignLabel = trendPair === 'USD/SGD' ? 'SOFR OIS' : 'RBA OIS';
+  const firstMonthLabel = activeTrend.points[0]?.label ?? 'Jan 26';
+  const lastMonthLabel =
+    activeTrend.points[activeTrend.points.length - 1]?.label ?? 'Dec 26';
+  const priorMonthLabel =
+    activeTrend.points[Math.max(0, activeTrend.points.length - 2)]?.label ?? 'Nov 26';
 
   const chartData = useMemo<ChartData<'line'>>(() => {
     const labels = activeTrend.points.map((p) => p.label);
@@ -160,7 +165,7 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
             <div className="flex items-center gap-1.5">
               <CalendarRange className="w-3.5 h-3.5 text-slate-600" />
               <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-                Sub-Section 4C • 12-Month Monthly Hedge Cost Trend (Jan 26 – Dec 26)
+                Sub-Section 4C • 12-Month Monthly Hedge Cost Trend ({firstMonthLabel} – {lastMonthLabel})
               </h3>
             </div>
             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white text-slate-500 border border-slate-200 tabular-nums">
@@ -168,7 +173,7 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
             </span>
           </div>
           <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            Each monthly observation is computed directly from that month&apos;s exact (1M, 3M, 6M, 1Y) {foreignLabel} vs. SORA OIS &amp; basis quotes. Click legend labels to isolate tenors; Dec 26 reflects live What-Ifs.
+            Each monthly observation is computed directly from that month&apos;s exact (1M, 3M, 6M, 1Y) {foreignLabel} vs. SORA OIS &amp; basis quotes. Click legend labels to isolate tenors; {lastMonthLabel} reflects live What-Ifs.
           </p>
         </div>
 
@@ -230,7 +235,7 @@ export function HedgeCostTrendCard({ fxState }: HedgeCostTrendCardProps) {
                       ? 'text-rose-700'
                       : 'text-slate-500'
                   }`}
-                  title="Month-over-Month change vs Nov 26 (+ bps = cheaper hedge)"
+                  title={`Month-over-Month change vs ${priorMonthLabel} (+ bps = cheaper hedge)`}
                 >
                   MoM {fmtSignedBps(stats.momChangeBps)}
                 </span>

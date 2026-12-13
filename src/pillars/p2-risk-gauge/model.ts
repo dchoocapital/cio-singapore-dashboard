@@ -6,6 +6,7 @@ import {
 } from '../../data/baselineDec2026';
 import {
   ALL_RISK_INDICATORS,
+  DEFAULT_RISK_INDICATOR_VALUES,
   GOLD_MONITOR_INDICATOR,
   RISK_HISTORICAL_EPISODES,
   RORO_DOMAIN_META,
@@ -16,7 +17,9 @@ import {
   type RiskIndicatorDef,
   type RoroDomainId,
 } from '../../data/riskGaugeIndicatorsDec2026';
+import { DEFAULT_HOUSE_VIEW_INDICATOR_VALUES } from '../../data/houseViewIndicatorsDec2026';
 import { normalCdf } from '../p1-regime/model';
+import { computeFxHedgeState } from '../p4-fx-hedge/model';
 
 export type StressBand = 'Low Stress' | 'Policy Watch' | 'Systemic Crisis';
 export type StressTone = 'emerald' | 'amber' | 'rose';
@@ -45,11 +48,18 @@ export interface Pillar2ValuationContext {
   sgStiPe?: number;
   /** US 10Y Real TIPS Yield in % (default 2.78% from Pillar 1 'us-10y-real') */
   us10yRealTips?: number;
+  /** Pillar 1 Inflation & Policy score (0–100; <40 = inflationary rate-shock regime) */
+  inflationPolicyScore?: number;
+  /** Pillar 3 US 10Y Yield 3M change in bps (negative <= -20 = deflationary bond rally) */
+  us10y3mChgBps?: number;
 }
 
 export interface ComputedRiskIndicator {
   def: RiskIndicatorDef;
+  /** Effective clamped value used by the model (includes Pillar 4 negative CCS basis add-on on usd-sgd-funding) */
   value: number;
+  /** Pre-addon clamped slider value (never corrupted when value + basisAddonBps hits def.max) */
+  baseValue: number;
   baselineValue: number;
   formattedValue: string;
   formattedMean10Y: string;
@@ -59,6 +69,8 @@ export interface ComputedRiskIndicator {
   statusLabel: string;
   tone: StressTone | 'slate' | 'blue';
   isOverridden: boolean;
+  /** True ONLY when this indicator has an active manual override different from its baseline */
+  hasManualOverride: boolean;
   /** Non-zero only on usd-sgd-funding when Pillar 4 negative CCS basis adds live stress */
   basisAddonBps?: number;
 }
@@ -96,7 +108,12 @@ export interface CrisisModelOutput {
   tripwires: TripwireStatus[];
   indicators: ComputedRiskIndicator[];
   sgdCarryWatch: SgdCarryWatch;
+  /** True when either manual Pillar 2 stress overrides or external Pillar 4 basis stress is active */
   hasOverrides: boolean;
+  /** True ONLY when manual Pillar 2 stress overrides are active (resettable inside Pillar 2) */
+  hasManualOverrides: boolean;
+  /** True when Pillar 4 negative CCS basis is adding live funding stress */
+  hasExternalBasisShock: boolean;
   overrideCount: number;
 }
 
@@ -111,8 +128,15 @@ export interface RoroDomainScore {
   hasOverrides: boolean;
 }
 
+export type GoldRegimeState =
+  | 'fiscal-geo-decoupling'
+  | 'liquidation-hedge-failure'
+  | 'aligned-safe-haven';
+
 export interface GoldDecouplingStatus {
   active: boolean;
+  state: GoldRegimeState;
+  tone: 'amber' | 'rose' | 'slate';
   goldVs200dPct: number;
   formattedValue: string;
   label: string;
@@ -179,8 +203,38 @@ export interface EvaluatedRiskEpisode {
 const STRESS_CDF_SHIFT = 0.9;
 const STRESS_Z_MIN = -2.5;
 const STRESS_Z_MAX = 3.0;
+/** Floor negative stress channel contributions so calm channels cannot dilute extreme tail crises */
+const STRESS_NEGATIVE_CONTRIBUTION_FLOOR = -0.5;
+/** Convex tail severity escalator weight on max(0, clampedZ - 1.5)^2 */
+const STRESS_TAIL_ESCALATOR_WEIGHT = 0.65;
+/** Hard Systemic Crisis floor when >=2 channels breach 2.5σ or any single channel breaches 3.5σ raw */
+const STRESS_EXTREME_TAIL_FLOOR = 68;
+
 const RORO_Z_MIN = -2.5;
 const RORO_Z_MAX = 2.5;
+/** Correlation-adjusted composite sigma (σ_c = sqrt(w^T Σ w), ρ ≈ 0.66) restoring full 0–100 RORO dispersion */
+const RORO_COMPOSITE_SIGMA = 0.84;
+
+/** Live Dec 5, 2026 Pillar 4 1Y CIP USD/SGD hedge context (-2.75%, basis delta 0 bps) */
+const DEFAULT_P2_FX_STATE = computeFxHedgeState(DEFAULT_FX);
+export const DEFAULT_P2_FX_CONTEXT: Pillar2FxContext = {
+  usdSgdHedgeReturnPct: DEFAULT_P2_FX_STATE.usdSgd.exactReturnPct,
+  basisBps: DEFAULT_P2_FX_STATE.activeUsdBasisDeltaBps,
+};
+
+/** Strictly parses finite numeric inputs, rejecting null, empty/whitespace strings, and booleans */
+export function parseStrictFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 export function computeRiskIndicatorZ(
   value: number,
@@ -210,8 +264,9 @@ export function computeRiskIndicatorZ(
 }
 
 export function classifyStressBand(score: number): { band: StressBand; tone: StressTone } {
-  if (score <= 40) return { band: 'Low Stress', tone: 'emerald' };
-  if (score <= 65) return { band: 'Policy Watch', tone: 'amber' };
+  const safeScore = Number.isFinite(score) ? score : 22;
+  if (safeScore <= 40) return { band: 'Low Stress', tone: 'emerald' };
+  if (safeScore <= 65) return { band: 'Policy Watch', tone: 'amber' };
   return { band: 'Systemic Crisis', tone: 'rose' };
 }
 
@@ -219,10 +274,11 @@ export function classifyRoroRegime(score: number): {
   regimeLabel: RoroRegimeLabel;
   tone: RoroTone;
 } {
-  if (score <= 24) return { regimeLabel: 'Deep Risk-Off', tone: 'rose' };
-  if (score <= 42) return { regimeLabel: 'Risk-Off', tone: 'amber' };
-  if (score <= 57) return { regimeLabel: 'Neutral / Selective', tone: 'slate' };
-  if (score <= 77) return { regimeLabel: 'Constructive Risk-On', tone: 'emerald' };
+  const safeScore = Number.isFinite(score) ? score : 50;
+  if (safeScore <= 24) return { regimeLabel: 'Deep Risk-Off', tone: 'rose' };
+  if (safeScore <= 42) return { regimeLabel: 'Risk-Off', tone: 'amber' };
+  if (safeScore <= 57) return { regimeLabel: 'Neutral / Selective', tone: 'slate' };
+  if (safeScore <= 77) return { regimeLabel: 'Constructive Risk-On', tone: 'emerald' };
   return { regimeLabel: 'Stretched Euphoria', tone: 'blue' };
 }
 
@@ -248,14 +304,16 @@ function classifyRoroSignalTone(z: number): {
 }
 
 function computeSgdCarryWatch(usdSgdHedgeReturnPct: number): SgdCarryWatch {
-  const hedgeCostPct = Math.max(0, -usdSgdHedgeReturnPct);
-  const valueText = `${usdSgdHedgeReturnPct >= 0 ? '+' : '-'}${Math.abs(
-    usdSgdHedgeReturnPct
-  ).toFixed(2)}%`;
+  const safeReturnPct = Number.isFinite(usdSgdHedgeReturnPct)
+    ? usdSgdHedgeReturnPct
+    : DEFAULT_P2_FX_CONTEXT.usdSgdHedgeReturnPct;
+  const normalizedRet = Math.abs(safeReturnPct) < 0.005 ? 0 : safeReturnPct;
+  const hedgeCostPct = Math.max(0, -safeReturnPct);
+  const valueText = `${normalizedRet >= 0 ? '+' : '-'}${Math.abs(normalizedRet).toFixed(2)}%`;
 
   if (hedgeCostPct >= 3.0) {
     return {
-      hedgeReturnPct: usdSgdHedgeReturnPct,
+      hedgeReturnPct: safeReturnPct,
       hedgeCostPct,
       valueText,
       statusLabel: 'Severe Carry Drag',
@@ -264,7 +322,7 @@ function computeSgdCarryWatch(usdSgdHedgeReturnPct: number): SgdCarryWatch {
   }
   if (hedgeCostPct >= 1.8) {
     return {
-      hedgeReturnPct: usdSgdHedgeReturnPct,
+      hedgeReturnPct: safeReturnPct,
       hedgeCostPct,
       valueText,
       statusLabel: 'High Policy Drag',
@@ -272,7 +330,7 @@ function computeSgdCarryWatch(usdSgdHedgeReturnPct: number): SgdCarryWatch {
     };
   }
   return {
-    hedgeReturnPct: usdSgdHedgeReturnPct,
+    hedgeReturnPct: safeReturnPct,
     hedgeCostPct,
     valueText,
     statusLabel: hedgeCostPct >= 0.75 ? 'Moderate Carry' : 'Benign Carry',
@@ -283,44 +341,62 @@ function computeSgdCarryWatch(usdSgdHedgeReturnPct: number): SgdCarryWatch {
 /**
  * Engine 2A — Systemic Crisis Stress Index (0–100)
  * Log-normal & linear Z-score standardization across 6 pure market-stress
- * plumbing channels + right-shifted Normal CDF + Contagion Breadth Amplifier.
+ * plumbing channels + negative-Z floor (-0.50) + convex tail severity escalator
+ * + right-shifted Normal CDF + Contagion Breadth & Extreme-Tail Crisis Gate.
  */
 export function computeSystemicStress(
   overrides: Record<string, number> = {},
-  fxContext: Pillar2FxContext = {
-    usdSgdHedgeReturnPct:
-      ((1 + DEFAULT_FX.sora / 100) / (1 + DEFAULT_FX.sofr / 100) - 1) * 100 +
-      DEFAULT_FX.basisBps / 100,
-    basisBps: DEFAULT_FX.basisBps,
-  },
+  fxContext: Pillar2FxContext = DEFAULT_P2_FX_CONTEXT,
   indicatorDefs: RiskIndicatorDef[] = STRESS_INDICATORS
 ): CrisisModelOutput {
-  const negBasisAddon = Math.max(0, -fxContext.basisBps);
-  let compositeZ = 0;
+  const safeBasisBps = Number.isFinite(fxContext?.basisBps) ? fxContext.basisBps : 0;
+  const safeHedgeReturnPct = Number.isFinite(fxContext?.usdSgdHedgeReturnPct)
+    ? fxContext.usdSgdHedgeReturnPct
+    : DEFAULT_P2_FX_CONTEXT.usdSgdHedgeReturnPct;
+  const negBasisAddon = Math.max(0, -safeBasisBps);
+
+  let linearCompositeZ = 0;
+  let tailEscalatorZ = 0;
   let breachedCount = 0;
+  let extremeTailCount = 0;
+  let maxRawZ = -Infinity;
   let overrideCount = 0;
 
   const indicators: ComputedRiskIndicator[] = indicatorDefs.map((def) => {
     const rawOverride = overrides[def.id];
-    const hasManualOverride = Number.isFinite(rawOverride);
-    const baseVal = hasManualOverride ? rawOverride : def.currentValue;
+    const hasFiniteOverride = Number.isFinite(rawOverride);
+    const baseValue = hasFiniteOverride
+      ? Math.min(def.max, Math.max(def.min, rawOverride))
+      : def.currentValue;
     const isFunding = def.id === 'usd-sgd-funding';
     const effectiveValue = isFunding
-      ? Math.min(def.max, Math.max(def.min, baseVal + negBasisAddon))
-      : Math.min(def.max, Math.max(def.min, baseVal));
+      ? Math.min(def.max, Math.max(def.min, baseValue + negBasisAddon))
+      : baseValue;
 
-    const isOverridden =
-      (hasManualOverride && Math.abs(baseVal - def.currentValue) > 1e-6) ||
-      (isFunding && negBasisAddon > 0);
-    if (hasManualOverride && Math.abs(baseVal - def.currentValue) > 1e-6) {
+    const hasManualOverride =
+      hasFiniteOverride && Math.abs(baseValue - def.currentValue) > 1e-6;
+    const isOverridden = hasManualOverride || (isFunding && negBasisAddon > 0);
+    if (hasManualOverride) {
       overrideCount += 1;
     }
 
     const { rawZ, clampedZ } = computeRiskIndicatorZ(effectiveValue, def);
-    const weightedContribution = Number((def.weight * clampedZ).toFixed(4));
-    compositeZ += weightedContribution;
+    // Floor negative channel Z-contributions at -0.50 so calm channels cannot award unlimited anti-stress credits
+    const effectiveZ = Math.max(STRESS_NEGATIVE_CONTRIBUTION_FLOOR, clampedZ);
+    const weightedContribution = Number((def.weight * effectiveZ).toFixed(4));
+    linearCompositeZ += weightedContribution;
+
+    const tailExcess = Math.max(0, clampedZ - 1.5);
+    tailEscalatorZ += def.weight * tailExcess * tailExcess;
+
     if (clampedZ >= 1.0) {
       breachedCount += 1;
+    }
+    if (clampedZ >= 2.5) {
+      extremeTailCount += 1;
+    }
+    if (rawZ > maxRawZ) {
+      maxRawZ = rawZ;
     }
 
     const { statusLabel, tone } = classifyStressChannelTone(clampedZ);
@@ -328,6 +404,7 @@ export function computeSystemicStress(
     return {
       def,
       value: effectiveValue,
+      baseValue,
       baselineValue: def.currentValue,
       formattedValue: formatRiskIndicatorValue(
         effectiveValue,
@@ -347,22 +424,30 @@ export function computeSystemicStress(
       statusLabel,
       tone,
       isOverridden,
+      hasManualOverride,
       basisAddonBps: isFunding ? negBasisAddon : undefined,
     };
   });
 
+  const compositeZ = linearCompositeZ + STRESS_TAIL_ESCALATOR_WEIGHT * tailEscalatorZ;
   const baseScore = Math.max(
     0,
     Math.min(100, Math.round(100 * normalCdf(compositeZ - STRESS_CDF_SHIFT)))
   );
   const contagionBonus =
     breachedCount >= 3 ? Math.min(12, 3 * (breachedCount - 2)) : 0;
-  const score = Math.max(0, Math.min(100, baseScore + contagionBonus));
+  const tailFloorTriggered = extremeTailCount >= 2 || maxRawZ >= 3.5;
+  const rawScore = Math.max(0, Math.min(100, baseScore + contagionBonus));
+  const score = tailFloorTriggered
+    ? Math.max(STRESS_EXTREME_TAIL_FLOOR, rawScore)
+    : rawScore;
   const { band, tone } = classifyStressBand(score);
 
   const contagionLabel =
     breachedCount >= 3
       ? `Broad Contagion (${breachedCount}/${indicators.length} >1σ, +${contagionBonus})`
+      : tailFloorTriggered
+      ? `Tail Breach (${breachedCount}/${indicators.length} >1σ • Convex Gate)`
       : breachedCount >= 1
       ? `Isolated Watch (${breachedCount}/${indicators.length} >1σ)`
       : `No Contagion (0/${indicators.length} >1σ)`;
@@ -397,8 +482,10 @@ export function computeSystemicStress(
     tone,
     tripwires,
     indicators,
-    sgdCarryWatch: computeSgdCarryWatch(fxContext.usdSgdHedgeReturnPct),
+    sgdCarryWatch: computeSgdCarryWatch(safeHedgeReturnPct),
     hasOverrides: overrideCount > 0 || negBasisAddon > 0,
+    hasManualOverrides: overrideCount > 0,
+    hasExternalBasisShock: negBasisAddon > 0,
     overrideCount,
   };
 }
@@ -441,6 +528,7 @@ export function computeRoroAppetite(
     return {
       def,
       value,
+      baseValue: value,
       baselineValue: def.currentValue,
       formattedValue: formatRiskIndicatorValue(value, def.unit, def.decimals, def.signed),
       formattedMean10Y: formatRiskIndicatorValue(
@@ -455,10 +543,12 @@ export function computeRoroAppetite(
       statusLabel,
       tone,
       isOverridden,
+      hasManualOverride: isOverridden,
     };
   });
 
-  const score = Math.max(0, Math.min(100, Math.round(100 * normalCdf(compositeZ))));
+  const scaledCompositeZ = compositeZ / RORO_COMPOSITE_SIGMA;
+  const score = Math.max(0, Math.min(100, Math.round(100 * normalCdf(scaledCompositeZ))));
   const { regimeLabel, tone } = classifyRoroRegime(score);
 
   const domainIds: RoroDomainId[] = [
@@ -502,6 +592,7 @@ export function computeRoroAppetite(
   const goldMonitor: ComputedRiskIndicator = {
     def: goldDef,
     value: goldValue,
+    baseValue: goldValue,
     baselineValue: goldDef.currentValue,
     formattedValue: formatRiskIndicatorValue(
       goldValue,
@@ -519,25 +610,51 @@ export function computeRoroAppetite(
     clampedZ: goldZ.clampedZ,
     weightedContribution: 0,
     statusLabel: goldValue >= 8 ? 'Strong Bid' : goldValue <= -5 ? 'Unwinding' : 'Balanced',
-    tone: goldValue >= 8 ? 'amber' : goldValue <= -5 ? 'slate' : 'emerald',
+    tone: goldValue >= 8 ? 'amber' : goldValue <= -5 ? 'rose' : 'emerald',
     isOverridden: goldOverridden,
+    hasManualOverride: goldOverridden,
   };
 
-  const decouplingActive = score >= 52 && goldValue >= 8.0;
+  // 3-State Gold Safe-Haven Regime:
+  // (a) Fiscal/Geo Hedge Decoupling (RORO >= 52 && gold >= +8%)
+  // (b) Liquidation / Real-Rate Hedge Failure (RORO <= 35 && gold <= -4%)
+  // (c) Aligned Safe-Haven otherwise
+  const isFiscalGeoDecoupling = score >= 52 && goldValue >= 8.0;
+  const isLiquidationHedgeFailure = score <= 35 && goldValue <= -4.0;
+  const goldState: GoldRegimeState = isFiscalGeoDecoupling
+    ? 'fiscal-geo-decoupling'
+    : isLiquidationHedgeFailure
+    ? 'liquidation-hedge-failure'
+    : 'aligned-safe-haven';
   const goldDecoupling: GoldDecouplingStatus = {
-    active: decouplingActive,
+    active: goldState !== 'aligned-safe-haven',
+    state: goldState,
+    tone:
+      goldState === 'liquidation-hedge-failure'
+        ? 'rose'
+        : goldState === 'fiscal-geo-decoupling'
+        ? 'amber'
+        : 'slate',
     goldVs200dPct: goldValue,
     formattedValue: goldMonitor.formattedValue,
-    label: decouplingActive ? 'Gold Decoupling Active' : 'Gold Aligned w/ RORO',
-    detail: decouplingActive
-      ? `Gold (${goldMonitor.formattedValue} vs 200D) is rallying alongside resilient risk appetite — signals fiscal/geopolitical hedge demand rather than growth panic.`
-      : `Gold trend (${goldMonitor.formattedValue} vs 200D) is behaving consistently with current cross-asset risk appetite.`,
+    label:
+      goldState === 'fiscal-geo-decoupling'
+        ? 'Fiscal/Geo Hedge Decoupling'
+        : goldState === 'liquidation-hedge-failure'
+        ? 'Liquidation / Real-Rate Hedge Failure'
+        : 'Aligned Safe-Haven',
+    detail:
+      goldState === 'fiscal-geo-decoupling'
+        ? `Gold (${goldMonitor.formattedValue} vs 200D) is rallying alongside resilient risk appetite — signals fiscal/geopolitical hedge demand rather than growth panic.`
+        : goldState === 'liquidation-hedge-failure'
+        ? `Gold (${goldMonitor.formattedValue} vs 200D) is selling off during Risk-Off stress — signals forced cash liquidation or real-rate shock undermining safe-haven ballast.`
+        : `Gold trend (${goldMonitor.formattedValue} vs 200D) is behaving consistently with current cross-asset risk appetite.`,
     isOverridden: goldOverridden,
   };
 
   return {
     score,
-    compositeZ: Number(compositeZ.toFixed(3)),
+    compositeZ: Number(scaledCompositeZ.toFixed(3)),
     regimeLabel,
     tone,
     breadth: {
@@ -630,15 +747,17 @@ export function synthesizeRiskPosture(
 }
 
 export function classifyValuationBucket(percentile: number): ValuationBucket {
-  if (percentile <= 35) return 'Cheap';
-  if (percentile <= 65) return 'Fair';
+  const safePct = Number.isFinite(percentile) ? percentile : 50;
+  if (safePct <= 35) return 'Cheap';
+  if (safePct <= 65) return 'Fair';
   return 'Rich';
 }
 
 export function deriveMatrixSignal(
   seed: RiskMatrixSeed,
   isSystemicCrisis = false,
-  isRatesVolShock = false
+  isRatesVolShock = false,
+  isGoldLiquidation = false
 ): {
   signal: string;
   signalTone: RiskMatrixRow['signalTone'];
@@ -648,6 +767,13 @@ export function deriveMatrixSignal(
 
   if (seed.isSafeHaven) {
     if (isSystemicCrisis) {
+      if (isGoldLiquidation) {
+        return {
+          signal: 'Liquidation / Watch',
+          signalTone: 'amber',
+          crisisOverridden: true,
+        };
+      }
       return { signal: 'Crisis Ballast', signalTone: 'emerald', crisisOverridden: true };
     }
     if (seed.trendScore === 'positive') {
@@ -722,14 +848,15 @@ function classifyTrendFromDelta(
 }
 
 function clampPercentile(raw: number): number {
+  if (!Number.isFinite(raw)) return 50;
   return Math.max(5, Math.min(95, Math.round(raw)));
 }
 
 /**
  * Engine 2C — Dynamic 6-Sleeve Risk-On / Risk-Off Matrix
  * Connects live Engine 2A (Systemic Stress), Engine 2B (Cross-Asset RORO),
- * and live Pillar 1 / Pillar 3 valuation inputs into sleeve-level trend,
- * 10Y valuation percentile, and a rate-shock-aware Crisis Override Gate.
+ * and live Pillar 1 / Pillar 3 valuation & macro context into sleeve-level trend,
+ * 10Y valuation percentile, and a directional rate-shock-aware Crisis Override Gate.
  */
 export function computeDynamicRiskMatrix(
   stress: CrisisModelOutput,
@@ -745,24 +872,44 @@ export function computeDynamicRiskMatrix(
     return found ? found.value : fallback;
   };
 
-  const spx200d = getVal('spx-200d', 4.2);
-  const apxj200d = getVal('apxj-200d', 6.5);
-  const sti200d = getVal('sti-200d', 2.1);
+  const spx200d = getVal('spx-200d', DEFAULT_RISK_INDICATOR_VALUES['spx-200d']);
+  const apxj200d = getVal('apxj-200d', DEFAULT_RISK_INDICATOR_VALUES['apxj-200d']);
+  const sti200d = getVal('sti-200d', DEFAULT_RISK_INDICATOR_VALUES['sti-200d']);
   const hyOas = getVal('us-hy-oas', BASELINE_ANCHORS.usHyOasBps);
-  const hy3mDelta = getVal('hy-oas-3m', 18);
-  const moveIdx = getVal('move', 102);
-  const gold200d = getVal('gold-200d', 14.5);
-  const isRatesVolShock = moveIdx >= 125;
+  const hy3mDelta = getVal('hy-oas-3m', DEFAULT_RISK_INDICATOR_VALUES['hy-oas-3m']);
+  const moveIdx = getVal('move', DEFAULT_RISK_INDICATOR_VALUES['move']);
+  const vixVal = getVal('vix', BASELINE_ANCHORS.vix);
+  const gold200d = getVal('gold-200d', DEFAULT_RISK_INDICATOR_VALUES['gold-200d']);
+
+  // Directional rate-shock gate: MOVE >= 125 only flags "Short Dur. / Cash" in inflationary
+  // bond selloffs — NOT in deflationary flight-to-quality crashes (Oct '08, Mar '20, or 10Y rallies).
+  const inflationPolicyScore = Number.isFinite(valuationContext.inflationPolicyScore)
+    ? (valuationContext.inflationPolicyScore as number)
+    : undefined;
+  const us10y3mChgBps = Number.isFinite(valuationContext.us10y3mChgBps)
+    ? (valuationContext.us10y3mChgBps as number)
+    : undefined;
+  const isInflationaryRegime =
+    inflationPolicyScore !== undefined ? inflationPolicyScore < 40 : true;
+  const isDeflationaryYieldRally =
+    us10y3mChgBps !== undefined && us10y3mChgBps <= -20;
+  const isDeflationaryLiquidityCrash = hyOas >= 850 && vixVal >= 60;
+  const isRatesVolShock =
+    moveIdx >= 125 &&
+    isInflationaryRegime &&
+    !isDeflationaryYieldRally &&
+    !isDeflationaryLiquidityCrash;
+  const isGoldLiquidation = gold200d <= -5.0;
 
   const usFwdPe = Number.isFinite(valuationContext.usFwdPe)
     ? (valuationContext.usFwdPe as number)
     : BASELINE_ANCHORS.sp500FwdPe;
   const asiaFwdPe = Number.isFinite(valuationContext.asiaFwdPe)
     ? (valuationContext.asiaFwdPe as number)
-    : 12.4;
+    : DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['asia-fwd-pe'];
   const sgStiPe = Number.isFinite(valuationContext.sgStiPe)
     ? (valuationContext.sgStiPe as number)
-    : 11.6;
+    : DEFAULT_HOUSE_VIEW_INDICATOR_VALUES['sg-sti-pe'];
   const us10yRealTips = Number.isFinite(valuationContext.us10yRealTips)
     ? (valuationContext.us10yRealTips as number)
     : BASELINE_ANCHORS.us10yRealTips;
@@ -835,11 +982,21 @@ export function computeDynamicRiskMatrix(
       sleeve: 'Long Govies (US/SG/AU)',
       trendLabel:
         moveIdx >= 125
-          ? `MOVE ${moveIdx.toFixed(0)} (Vol Shock)`
+          ? isRatesVolShock
+            ? `MOVE ${moveIdx.toFixed(0)} (Vol Shock)`
+            : `MOVE ${moveIdx.toFixed(0)} (Safety Vol)`
           : moveIdx >= 98
           ? `MOVE ${moveIdx.toFixed(0)} (Pressured)`
           : `MOVE ${moveIdx.toFixed(0)} (Stabilizing)`,
-      trendScore: moveIdx >= 98 ? 'negative' : moveIdx <= 80 ? 'positive' : 'mixed',
+      trendScore: isRatesVolShock
+        ? 'negative'
+        : moveIdx >= 125
+        ? 'mixed'
+        : moveIdx >= 98
+        ? 'negative'
+        : moveIdx <= 80
+        ? 'positive'
+        : 'mixed',
       valuationLabel: `Real ${us10yRealTips.toFixed(2)}% (${govValTag})`,
       valuationPercentile: govValPct,
     },
@@ -850,8 +1007,13 @@ export function computeDynamicRiskMatrix(
       })})`,
       trendLabel: fmtPct(gold200d),
       trendScore: classifyTrendFromDelta(gold200d, 4.0, -3.0),
-      valuationLabel: gold200d >= 10 ? 'Extended / Hedge' : 'Balanced Hedge',
-      valuationPercentile: gold200d >= 10 ? 82 : 52,
+      valuationLabel:
+        gold200d >= 10
+          ? 'Extended / Hedge'
+          : isGoldLiquidation
+          ? 'Liquidation Watch'
+          : 'Balanced Hedge',
+      valuationPercentile: gold200d >= 10 ? 82 : isGoldLiquidation ? 30 : 52,
       isSafeHaven: true,
     },
   ];
@@ -861,7 +1023,8 @@ export function computeDynamicRiskMatrix(
     const { signal, signalTone, crisisOverridden } = deriveMatrixSignal(
       seed,
       isCrisis,
-      isRatesVolShock
+      isRatesVolShock,
+      isGoldLiquidation
     );
     return {
       id: seed.id,
@@ -911,7 +1074,7 @@ export function computeRiskOnMatrix(
  * through the exact same Engine 2A & Engine 2B mathematical models.
  */
 export function evaluateHistoricalRiskEpisodes(
-  fxContext: Pillar2FxContext = { usdSgdHedgeReturnPct: -2.41, basisBps: 0 },
+  fxContext: Pillar2FxContext = DEFAULT_P2_FX_CONTEXT,
   episodes: HistoricalRiskEpisode[] = RISK_HISTORICAL_EPISODES
 ): EvaluatedRiskEpisode[] {
   return episodes.map((ep) => {
@@ -966,17 +1129,25 @@ export function parseImportedRiskPayload(
 
   if (trimmed.startsWith('{')) {
     try {
-      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {
+          values: {},
+          matchedCount: 0,
+          unknownKeys: [],
+          error: 'Invalid JSON format. Expected key-value pairs like {"vix": 28, "move": 120}.',
+        };
+      }
+      const parsedObj = parsed as Record<string, unknown>;
       const sourceObj =
-        parsed &&
-        typeof parsed.indicators === 'object' &&
-        parsed.indicators !== null &&
-        !Array.isArray(parsed.indicators)
-          ? (parsed.indicators as Record<string, unknown>)
-          : parsed;
+        typeof parsedObj.indicators === 'object' &&
+        parsedObj.indicators !== null &&
+        !Array.isArray(parsedObj.indicators)
+          ? (parsedObj.indicators as Record<string, unknown>)
+          : parsedObj;
       for (const [k, v] of Object.entries(sourceObj)) {
-        const num = typeof v === 'number' ? v : Number(v);
-        if (Number.isFinite(num)) {
+        const num = parseStrictFiniteNumber(v);
+        if (num !== null) {
           rawEntries.push([k.trim(), num]);
         }
       }
@@ -995,10 +1166,11 @@ export function parseImportedRiskPayload(
       if (!clean || clean.startsWith('#')) continue;
       const parts = clean.split(/[,\t]/).map((p) => p.trim());
       if (parts.length < 2) continue;
-      const key = parts[0].replace(/^["']|["']$/g, '');
-      const num = Number(parts[1].replace(/^["']|["']$/g, ''));
+      const key = parts[0].replace(/^["']|["']$/g, '').trim();
+      const rawVal = parts[1].replace(/^["']|["']$/g, '').trim();
       if (key.toLowerCase() === 'id' || key.toLowerCase() === 'indicator') continue;
-      if (Number.isFinite(num)) {
+      const num = parseStrictFiniteNumber(rawVal);
+      if (num !== null) {
         rawEntries.push([key, num]);
       }
     }

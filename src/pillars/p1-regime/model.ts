@@ -1,4 +1,7 @@
 import {
+  BASELINE_ANCHORS,
+  formatMonthShort,
+  formatShortAsOf,
   REGIME_HISTORY_POINTS,
   type RegimeZScoreInputs,
 } from '../../data/baselineDec2026';
@@ -48,6 +51,8 @@ export interface ComputedIndicator {
   weightedContribution: number;
   isOverridden: boolean;
   baselineValue: number;
+  /** Optional model guardrail explanation when polarity or impulse caps are active */
+  guardReason?: string;
 }
 
 export interface RegimeSubScore {
@@ -90,6 +95,8 @@ export interface RegimeModelOutput {
   baselinePoint: { x: number; y: number };
   activeRegime: RegimeLabel;
   regimeTone: 'emerald' | 'amber' | 'rose' | 'slate';
+  /** True when Growth X or Inflation Pressure Y sits within 50 ± 3 transitional deadband */
+  isBorderline: boolean;
   regimeProbabilities: RegimeProbabilities;
   velocity3Y: RegimeVelocity;
   velocity6M: RegimeVelocity;
@@ -102,6 +109,19 @@ export interface RegimeModelOutput {
   overrideCount: number;
 }
 
+/**
+ * Calibrated correlation-adjusted composite standard deviation scaling factors (sigma_c = sqrt(w^T Sigma w)).
+ * Restores composite variance so extreme regimes reach <15 and >85 without over-amplifying collinear PMIs.
+ */
+export const COMPOSITE_SIGMA_C: Record<RegimeSubScoreId, number> = {
+  growth: 0.88,
+  inflationPolicy: 0.78,
+  microEarnings: 0.78,
+  liquidityRealRates: 0.72,
+};
+
+export const BORDERLINE_DEADBAND = 3;
+
 export function clampZ(z: number, min = -2.5, max = 2.5): number {
   if (!Number.isFinite(z)) return 0;
   return Math.min(max, Math.max(min, z));
@@ -111,6 +131,9 @@ export function clampZ(z: number, min = -2.5, max = 2.5): number {
  * Standard Normal CDF via Abramowitz & Stegun 7.1.26 erf approximation (max error < 1.5e-7).
  */
 export function normalCdf(x: number): number {
+  if (Number.isNaN(x)) return 0.5;
+  if (x === Infinity) return 1;
+  if (x === -Infinity) return 0;
   const sign = x < 0 ? -1 : 1;
   const absX = Math.abs(x) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * absX);
@@ -130,7 +153,8 @@ export function normalCdf(x: number): number {
  */
 export function computeDiffusionScore(items: WeightedZInput[]): number {
   const weightedSum = items.reduce(
-    (acc, item) => acc + item.weight * clampZ(item.z),
+    (acc, item) =>
+      acc + (Number.isFinite(item.weight) ? item.weight : 0) * clampZ(item.z),
     0
   );
   const raw = 100 * normalCdf(weightedSum);
@@ -148,7 +172,12 @@ export function computeIndicatorZScore(
   polarity: 1 | -1,
   scale: IndicatorScale = 'linear'
 ): { rawZ: number; clampedZ: number } {
-  if (!Number.isFinite(value) || !Number.isFinite(std10Y) || std10Y <= 0) {
+  if (
+    !Number.isFinite(value) ||
+    !Number.isFinite(mean10Y) ||
+    !Number.isFinite(std10Y) ||
+    std10Y <= 0
+  ) {
     return { rawZ: 0, clampedZ: 0 };
   }
   const rawZ =
@@ -165,13 +194,37 @@ export function classifyRegime(
   growthX: number,
   inflationPressureY: number
 ): { label: RegimeLabel; tone: 'emerald' | 'amber' | 'rose' | 'slate' } {
-  if (growthX >= 50 && inflationPressureY < 50) {
+  const safeX = Number.isFinite(growthX) ? growthX : 50;
+  const safeY = Number.isFinite(inflationPressureY) ? inflationPressureY : 50;
+  if (safeX >= 50 && safeY < 50) {
     return { label: 'Goldilocks', tone: 'emerald' };
   }
-  if (growthX >= 50 && inflationPressureY >= 50) {
+  if (safeX >= 50 && safeY >= 50) {
     return { label: 'Reflation / Late-Cycle', tone: 'amber' };
   }
-  if (growthX < 50 && inflationPressureY >= 50) {
+  if (safeX < 50 && safeY >= 50) {
+    return { label: 'Stagflation', tone: 'rose' };
+  }
+  return { label: 'Slowdown', tone: 'slate' };
+}
+
+/**
+ * Continuous Z-space regime classification aligned strictly with `computeRegimeProbabilities`
+ * so activeRegime label and regime probability argmax NEVER contradict on integer rounding boundaries.
+ */
+export function classifyRegimeFromZ(
+  growthZ: number,
+  inflationPolicyZ: number
+): { label: RegimeLabel; tone: 'emerald' | 'amber' | 'rose' | 'slate' } {
+  const safeGrowthZ = Number.isFinite(growthZ) ? growthZ : 0;
+  const safeInflationZ = Number.isFinite(inflationPolicyZ) ? inflationPolicyZ : 0;
+  if (safeGrowthZ >= 0 && safeInflationZ > 0) {
+    return { label: 'Goldilocks', tone: 'emerald' };
+  }
+  if (safeGrowthZ >= 0 && safeInflationZ <= 0) {
+    return { label: 'Reflation / Late-Cycle', tone: 'amber' };
+  }
+  if (safeGrowthZ < 0 && safeInflationZ <= 0) {
     return { label: 'Stagflation', tone: 'rose' };
   }
   return { label: 'Slowdown', tone: 'slate' };
@@ -180,16 +233,20 @@ export function classifyRegime(
 /**
  * Soft quadrant membership probabilities (Model C — boundary awareness)
  * using bivariate normal CDF around the (50, 50) regime boundary with bandwidth tau = 0.55.
- * Always sums strictly to 100%.
+ * Always sums strictly to 100% and guards against non-finite Zs or tau <= 0.
  */
 export function computeRegimeProbabilities(
   growthZ: number,
   inflationPolicyZ: number,
   tau = 0.55
 ): RegimeProbabilities {
-  const pGrowthHigh = normalCdf(growthZ / tau);
+  const safeGrowthZ = Number.isFinite(growthZ) ? growthZ : 0;
+  const safeInflationZ = Number.isFinite(inflationPolicyZ) ? inflationPolicyZ : 0;
+  const safeTau = Number.isFinite(tau) && tau > 0 ? tau : 0.55;
+
+  const pGrowthHigh = normalCdf(safeGrowthZ / safeTau);
   // Higher inflationPolicyZ means lower inflation pressure; negate for inflation >= 50 probability
-  const pInflationHigh = normalCdf(-inflationPolicyZ / tau);
+  const pInflationHigh = normalCdf(-safeInflationZ / safeTau);
 
   const raw = {
     reflation: pGrowthHigh * pInflationHigh * 100,
@@ -236,15 +293,37 @@ interface SubScoreBasketResult {
   hasOverrides: boolean;
 }
 
+interface BasketEvalContext {
+  macroGrowthScore?: number;
+}
+
 function evaluateSubScoreBasket(
   subScoreId: RegimeSubScoreId,
   valueMap: Record<string, number>,
   baselineMap: Record<string, number>,
-  indicatorDefs: MacroIndicatorDef[]
+  indicatorDefs: MacroIndicatorDef[],
+  context?: BasketEvalContext
 ): SubScoreBasketResult {
   const defs = indicatorDefs.filter((d) => d.subScoreId === subScoreId);
-  let compositeZ = 0;
+  let rawCompositeZ = 0;
   let hasOverrides = false;
+
+  // Cross-indicator guard contexts:
+  // P1-5: Cap positive disinflation impulse credit when US Core PCE remains acutely elevated (> 3.5%)
+  const usCorePceRaw = valueMap['us-core-pce'];
+  const usCorePceValue = Number.isFinite(usCorePceRaw)
+    ? usCorePceRaw
+    : (baselineMap['us-core-pce'] ?? DEFAULT_REGIME_INDICATOR_VALUES['us-core-pce']);
+  const isHighInflationLevel = usCorePceValue > 3.5;
+
+  // P0-6: Condition positive liquidity credit from plunging US 10Y Real Yield & SORA on credit/growth health
+  const usHyOasRaw = valueMap['us-hy-oas'];
+  const usHyOasValue = Number.isFinite(usHyOasRaw)
+    ? usHyOasRaw
+    : (baselineMap['us-hy-oas'] ?? DEFAULT_REGIME_INDICATOR_VALUES['us-hy-oas']);
+  const isLiquidityStress =
+    usHyOasValue > 550 ||
+    (context?.macroGrowthScore !== undefined && context.macroGrowthScore < 40);
 
   const indicators: ComputedIndicator[] = defs.map((def) => {
     const baselineValue = baselineMap[def.id] ?? def.currentValue;
@@ -253,15 +332,46 @@ function evaluateSubScoreBasket(
     const isOverridden = Math.abs(value - baselineValue) > 1e-6;
     if (isOverridden) hasOverrides = true;
 
-    const { rawZ, clampedZ } = computeIndicatorZScore(
+    const { rawZ, clampedZ: baseClampedZ } = computeIndicatorZScore(
       value,
       def.mean10Y,
       def.std10Y,
       def.polarity,
       def.scale
     );
-    const weightedContribution = Number((def.weight * clampedZ).toFixed(4));
-    compositeZ += weightedContribution;
+
+    let effectiveZ = baseClampedZ;
+    let guardReason: string | undefined;
+
+    if (
+      subScoreId === 'inflationPolicy' &&
+      def.id === 'us-infl-impulse' &&
+      isHighInflationLevel &&
+      effectiveZ > 0
+    ) {
+      effectiveZ = 0;
+      guardReason = 'Disinflation credit capped (Core PCE > 3.5%)';
+    }
+
+    if (subScoreId === 'liquidityRealRates' && isLiquidityStress) {
+      if (def.id === 'us-10y-real') {
+        if (value < 0) {
+          // Deflationary ZLB panic: negative real yields under stress receive a mild penalty instead of bullish credit
+          const deflationPenalty = Number(clampZ(value * 0.8).toFixed(4));
+          effectiveZ = Math.min(0, effectiveZ, deflationPenalty);
+          guardReason = 'Deflationary ZLB penalty under stress';
+        } else if (effectiveZ > 0) {
+          effectiveZ = 0;
+          guardReason = 'Real-yield liquidity credit capped under stress';
+        }
+      } else if (def.id === 'sg-sora' && effectiveZ > 0) {
+        effectiveZ = 0;
+        guardReason = 'SORA liquidity credit capped under stress';
+      }
+    }
+
+    const weightedContribution = Number((def.weight * effectiveZ).toFixed(4));
+    rawCompositeZ += weightedContribution;
 
     return {
       def,
@@ -280,17 +390,22 @@ function evaluateSubScoreBasket(
         def.signed
       ),
       rawZ,
-      clampedZ,
+      clampedZ: effectiveZ,
       weightedContribution,
       isOverridden,
       baselineValue,
+      ...(guardReason ? { guardReason } : {}),
     };
   });
 
+  // P1-6: Correlation-adjusted composite standard deviation scaling (sigma_c)
+  const sigmaC = COMPOSITE_SIGMA_C[subScoreId] ?? 1.0;
+  const scaledZ = rawCompositeZ / sigmaC;
+  const compositeZ = Math.abs(scaledZ) < 1e-9 ? 0 : Number(scaledZ.toFixed(4));
   const score = Math.max(0, Math.min(100, Math.round(100 * normalCdf(compositeZ))));
   return {
     score,
-    compositeZ: Number(compositeZ.toFixed(3)),
+    compositeZ,
     indicators,
     hasOverrides,
   };
@@ -374,6 +489,63 @@ function deriveBottomUpSignal(
   };
 }
 
+let cachedDefaultHistoricalAnchors: QuadrantPoint[] | null = null;
+
+/**
+ * Computes multi-cycle historical validation anchors (Apr '20, Dec '20, Dec '21, Dec '22)
+ * lazily and caches the default set once across render cycles.
+ */
+export function computeHistoricalAnchors(
+  indicatorDefs: MacroIndicatorDef[] = REGIME_INDICATORS,
+  historicalAnchorDefs: HistoricalRegimeAnchor[] = REGIME_HISTORICAL_ANCHORS
+): QuadrantPoint[] {
+  const isDefault =
+    indicatorDefs === REGIME_INDICATORS &&
+    historicalAnchorDefs === REGIME_HISTORICAL_ANCHORS;
+  if (isDefault && cachedDefaultHistoricalAnchors) {
+    return cachedDefaultHistoricalAnchors;
+  }
+
+  const baselineMap: Record<string, number> = Object.fromEntries(
+    indicatorDefs.map((d) => [d.id, d.currentValue])
+  );
+  const anchors: QuadrantPoint[] = historicalAnchorDefs.map((anchor) => {
+    const anchorGrowth = evaluateSubScoreBasket(
+      'growth',
+      anchor.values,
+      baselineMap,
+      indicatorDefs
+    );
+    const anchorInfl = evaluateSubScoreBasket(
+      'inflationPolicy',
+      anchor.values,
+      baselineMap,
+      indicatorDefs
+    );
+    const x = anchorGrowth.score;
+    const y = Math.max(0, Math.min(100, 100 - anchorInfl.score));
+    const { label } = classifyRegimeFromZ(
+      anchorGrowth.compositeZ,
+      anchorInfl.compositeZ
+    );
+    return {
+      id: anchor.id,
+      label: anchor.label,
+      shortLabel: anchor.shortLabel,
+      dateLabel: anchor.dateLabel,
+      x,
+      y,
+      regime: label,
+      narrative: anchor.narrative,
+    };
+  });
+
+  if (isDefault) {
+    cachedDefaultHistoricalAnchors = anchors;
+  }
+  return anchors;
+}
+
 /**
  * Primary Pillar 1 Model Engine:
  * Computes all 4 diffusion sub-scores, 3Y Ago -> 2Y Ago -> 1Y Ago -> 6M Ago -> Today trajectory,
@@ -391,7 +563,7 @@ export function computeRegimeFromIndicators(
   );
   const currentMap: Record<string, number> = { ...baselineMap };
   for (const [id, val] of Object.entries(indicatorOverrides)) {
-    if (id in baselineMap && Number.isFinite(val)) {
+    if (id in baselineMap && typeof val === 'number' && Number.isFinite(val)) {
       currentMap[id] = val;
     }
   }
@@ -411,8 +583,14 @@ export function computeRegimeFromIndicators(
 
   // Evaluate 3Y Ago snapshot for 3Y sub-score comparison badges
   const threeYearSnapshot = historicalSnapshots[0]?.values ?? baselineMap;
+  const threeYearGrowthScore = evaluateSubScoreBasket(
+    'growth',
+    threeYearSnapshot,
+    baselineMap,
+    indicatorDefs
+  ).score;
   const threeYearScores: Record<RegimeSubScoreId, number> = {
-    growth: evaluateSubScoreBasket('growth', threeYearSnapshot, baselineMap, indicatorDefs).score,
+    growth: threeYearGrowthScore,
     inflationPolicy: evaluateSubScoreBasket(
       'inflationPolicy',
       threeYearSnapshot,
@@ -429,7 +607,8 @@ export function computeRegimeFromIndicators(
       'liquidityRealRates',
       threeYearSnapshot,
       baselineMap,
-      indicatorDefs
+      indicatorDefs,
+      { macroGrowthScore: threeYearGrowthScore }
     ).score,
   };
 
@@ -451,14 +630,18 @@ export function computeRegimeFromIndicators(
     'liquidityRealRates',
     currentMap,
     baselineMap,
-    indicatorDefs
+    indicatorDefs,
+    { macroGrowthScore: growthRes.score }
   );
 
   const inflationPressureY = Math.max(0, Math.min(100, 100 - inflationRes.score));
-  const { label: activeRegime, tone: regimeTone } = classifyRegime(
-    growthRes.score,
-    inflationPressureY
+  const { label: activeRegime, tone: regimeTone } = classifyRegimeFromZ(
+    growthRes.compositeZ,
+    inflationRes.compositeZ
   );
+  const isBorderline =
+    Math.abs(growthRes.score - 50) <= BORDERLINE_DEADBAND ||
+    Math.abs(inflationPressureY - 50) <= BORDERLINE_DEADBAND;
   const regimeProbabilities = computeRegimeProbabilities(
     growthRes.compositeZ,
     inflationRes.compositeZ
@@ -475,7 +658,7 @@ export function computeRegimeFromIndicators(
     );
     const x = snapGrowth.score;
     const y = Math.max(0, Math.min(100, 100 - snapInfl.score));
-    const { label } = classifyRegime(x, y);
+    const { label } = classifyRegimeFromZ(snapGrowth.compositeZ, snapInfl.compositeZ);
     return {
       id: snap.id,
       label: snap.label,
@@ -488,35 +671,6 @@ export function computeRegimeFromIndicators(
     };
   });
 
-  // Compute multi-cycle historical validation anchors (Dec '17, Apr '20, Jun '21, Oct '22)
-  const historicalAnchors: QuadrantPoint[] = historicalAnchorDefs.map((anchor) => {
-    const anchorGrowth = evaluateSubScoreBasket(
-      'growth',
-      anchor.values,
-      baselineMap,
-      indicatorDefs
-    );
-    const anchorInfl = evaluateSubScoreBasket(
-      'inflationPolicy',
-      anchor.values,
-      baselineMap,
-      indicatorDefs
-    );
-    const x = anchorGrowth.score;
-    const y = Math.max(0, Math.min(100, 100 - anchorInfl.score));
-    const { label } = classifyRegime(x, y);
-    return {
-      id: anchor.id,
-      label: anchor.label,
-      shortLabel: anchor.shortLabel,
-      dateLabel: anchor.dateLabel,
-      x,
-      y,
-      regime: label,
-      narrative: anchor.narrative,
-    };
-  });
-
   const overrideCount = [
     ...growthRes.indicators,
     ...inflationRes.indicators,
@@ -525,17 +679,24 @@ export function computeRegimeFromIndicators(
   ].filter((ind) => ind.isOverridden).length;
   const hasOverrides = overrideCount > 0;
 
+  const shortAsOf = formatShortAsOf(BASELINE_ANCHORS.asOf);
+  const monthShort = formatMonthShort(BASELINE_ANCHORS.asOfIso);
+  const baseGlobalPmi = baselineMap['global-pmi'] ?? DEFAULT_REGIME_INDICATOR_VALUES['global-pmi'];
+  const baseInflImpulse =
+    baselineMap['us-infl-impulse'] ?? DEFAULT_REGIME_INDICATOR_VALUES['us-infl-impulse'];
+  const fmtImpulse = `${baseInflImpulse >= 0 ? '+' : ''}${baseInflImpulse.toFixed(1)} pp`;
+
   const todayPoint: QuadrantPoint = {
     id: 'today',
-    label: hasOverrides ? 'Today (What-If)' : "Today (Dec '26)",
+    label: hasOverrides ? 'Today (What-If)' : `Today (${monthShort})`,
     shortLabel: hasOverrides ? 'What-If' : 'Today',
-    dateLabel: 'Dec 5, 2026',
+    dateLabel: BASELINE_ANCHORS.asOf,
     x: growthRes.score,
     y: inflationPressureY,
     regime: activeRegime,
     narrative: hasOverrides
-      ? `Simulated What-If regime (${overrideCount} indicator${overrideCount > 1 ? 's' : ''} adjusted vs. Dec 5 baseline).`
-      : 'Reflation-Strain / Stagflation-Lite watch: AI/tech capex holds Global PMI in expansion (52.4) while energy-shock inflation (+1.0 pp YoY impulse) rotates regime leftward.',
+      ? `Simulated What-If regime (${overrideCount} indicator${overrideCount > 1 ? 's' : ''} adjusted vs. ${shortAsOf} baseline).`
+      : `Observed ${BASELINE_ANCHORS.asOf} baseline: Global PMI at ${baseGlobalPmi.toFixed(1)} with ${fmtImpulse} YoY US CPI impulse (${activeRegime}).`,
   };
 
   const trajectory: QuadrantPoint[] = [...historicalPoints, todayPoint];
@@ -604,10 +765,13 @@ export function computeRegimeFromIndicators(
     liquidityRealRatesScore: liquidityRes.score,
     inflationPressureY,
     trajectory,
-    historicalAnchors,
+    get historicalAnchors(): QuadrantPoint[] {
+      return computeHistoricalAnchors(indicatorDefs, historicalAnchorDefs);
+    },
     baselinePoint,
     activeRegime,
     regimeTone,
+    isBorderline,
     regimeProbabilities,
     velocity3Y,
     velocity6M,
@@ -615,6 +779,23 @@ export function computeRegimeFromIndicators(
     hasOverrides,
     overrideCount,
   };
+}
+
+/**
+ * Strictly parses a finite numeric value, rejecting null, undefined, booleans,
+ * empty/whitespace strings, objects, and NaN/Infinity (never coercing them to 0).
+ */
+export function parseStrictFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
 }
 
 /**
@@ -645,17 +826,25 @@ export function parseImportedIndicatorPayload(
 
   if (trimmed.startsWith('{')) {
     try {
-      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {
+          values: {},
+          matchedCount: 0,
+          unknownKeys: [],
+          error: 'Invalid JSON format. Expected key-value pairs like {"us-pmi": 52.0}.',
+        };
+      }
+      const parsedRecord = parsed as Record<string, unknown>;
       const sourceObj =
-        parsed &&
-        typeof parsed.indicators === 'object' &&
-        parsed.indicators !== null &&
-        !Array.isArray(parsed.indicators)
-          ? (parsed.indicators as Record<string, unknown>)
-          : parsed;
+        parsedRecord.indicators &&
+        typeof parsedRecord.indicators === 'object' &&
+        !Array.isArray(parsedRecord.indicators)
+          ? (parsedRecord.indicators as Record<string, unknown>)
+          : parsedRecord;
       for (const [k, v] of Object.entries(sourceObj)) {
-        const num = typeof v === 'number' ? v : Number(v);
-        if (Number.isFinite(num)) {
+        const num = parseStrictFiniteNumber(v);
+        if (num !== null) {
           rawEntries.push([k.trim(), num]);
         }
       }
@@ -674,10 +863,11 @@ export function parseImportedIndicatorPayload(
       if (!clean || clean.startsWith('#')) continue;
       const parts = clean.split(/[,\t]/).map((p) => p.trim());
       if (parts.length < 2) continue;
-      const key = parts[0].replace(/^["']|["']$/g, '');
-      const num = Number(parts[1].replace(/^["']|["']$/g, ''));
+      const key = parts[0].replace(/^["']|["']$/g, '').trim();
+      const rawVal = parts[1].replace(/^["']|["']$/g, '');
       if (key.toLowerCase() === 'id' || key.toLowerCase() === 'indicator') continue;
-      if (Number.isFinite(num)) {
+      const num = parseStrictFiniteNumber(rawVal);
+      if (num !== null) {
         rawEntries.push([key, num]);
       }
     }
@@ -727,13 +917,18 @@ export function computeRegimeState(inputs: RegimeZScoreInputs): RegimeModelOutpu
   ]);
 
   const inflationPressureY = Math.max(0, Math.min(100, 100 - inflationPolicyScore));
-  const { label: activeRegime, tone: regimeTone } = classifyRegime(
-    macroGrowthScore,
-    inflationPressureY
+  const clampedGrowthZ = clampZ(inputs.growth);
+  const clampedInflationZ = clampZ(inputs.inflationPolicy);
+  const { label: activeRegime, tone: regimeTone } = classifyRegimeFromZ(
+    clampedGrowthZ,
+    clampedInflationZ
   );
+  const isBorderline =
+    Math.abs(macroGrowthScore - 50) <= BORDERLINE_DEADBAND ||
+    Math.abs(inflationPressureY - 50) <= BORDERLINE_DEADBAND;
   const regimeProbabilities = computeRegimeProbabilities(
-    clampZ(inputs.growth),
-    clampZ(inputs.inflationPolicy)
+    clampedGrowthZ,
+    clampedInflationZ
   );
 
   const trajectory: QuadrantPoint[] = [
@@ -749,9 +944,9 @@ export function computeRegimeState(inputs: RegimeZScoreInputs): RegimeModelOutpu
     })),
     {
       id: 'today',
-      label: 'Today (Dec 2026)',
+      label: `Today (${formatMonthShort(BASELINE_ANCHORS.asOfIso)})`,
       shortLabel: 'Today',
-      dateLabel: 'Dec 5, 2026',
+      dateLabel: BASELINE_ANCHORS.asOf,
       x: macroGrowthScore,
       y: inflationPressureY,
       regime: activeRegime,
@@ -771,6 +966,7 @@ export function computeRegimeState(inputs: RegimeZScoreInputs): RegimeModelOutpu
     trajectory,
     activeRegime,
     regimeTone,
+    isBorderline,
     regimeProbabilities,
     subScores: baseModel.subScores.map((s) => {
       if (s.id === 'growth') {

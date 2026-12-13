@@ -64,7 +64,9 @@ export function Pillar2RiskGauge({
   const resetRiskGauge = useCioStore((s) => s.resetRiskGauge);
 
   const totalOverrides = crisis.overrideCount + roro.overrideCount;
-  const hasAnyOverrides = crisis.hasOverrides || roro.hasOverrides;
+  const hasManualOverrides = crisis.hasManualOverrides || roro.hasOverrides;
+  const canResetRiskGauge = hasManualOverrides || activeEpisodeId !== null;
+  const hasExternalBasisShock = crisis.hasExternalBasisShock;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
@@ -79,7 +81,7 @@ export function Pillar2RiskGauge({
               <h2 className="text-sm font-semibold text-slate-900">
                 Overall Risk Gauge (Stress &amp; RORO)
               </h2>
-              {hasAnyOverrides && (
+              {canResetRiskGauge && (
                 <span
                   data-testid="p2-override-badge"
                   className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200"
@@ -87,6 +89,15 @@ export function Pillar2RiskGauge({
                   {activeEpisodeId
                     ? `Replay`
                     : `What-If${totalOverrides > 0 ? ` (${totalOverrides})` : ''}`}
+                </span>
+              )}
+              {hasExternalBasisShock && (
+                <span
+                  data-testid="p2-external-basis-badge"
+                  title="Live negative USD/SGD cross-currency basis from Section 04 FX Hedge is adding stress to USD/SGD Funding. Reset inside Section 04."
+                  className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                >
+                  04 Basis Active
                 </span>
               )}
             </div>
@@ -156,7 +167,7 @@ export function Pillar2RiskGauge({
                 {ep.shortLabel}
               </button>
             ))}
-            {hasAnyOverrides && (
+            {canResetRiskGauge && (
               <button
                 type="button"
                 data-testid="btn-reset-risk-gauge"

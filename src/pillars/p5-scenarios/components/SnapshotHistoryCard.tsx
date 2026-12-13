@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { Download, History, ShieldAlert } from 'lucide-react';
 import { BASELINE_ANCHORS, STANCE_LABELS } from '../../../data/baselineDec2026';
+import { normalizeFxTenor } from '../../../data/fxCurveDec2026';
 import { useCioStore } from '../../../store/cioStore';
+
+function formatSignedPct(val: number): string {
+  const safe = Number.isFinite(val) && Math.abs(val) >= 0.005 ? val : 0;
+  return `${safe >= 0 ? '+' : '-'}${Math.abs(safe).toFixed(2)}%`;
+}
 
 export function SnapshotHistoryCard() {
   const [tab, setTab] = useState<'snapshots' | 'audit'>('snapshots');
   const snapshots = useCioStore((s) => s.snapshots);
   const auditLog = useCioStore((s) => s.auditLog);
+  const activeTenor = useCioStore((s) => s.activeTenor);
+  const pcSdlRateMode = useCioStore((s) => s.pcSdlRateMode);
+  const masPassThroughEnabled = useCioStore((s) => s.masPassThroughEnabled);
   const fx = useCioStore((s) => s.fx);
+  const oisCurveOverrides = useCioStore((s) => s.oisCurveOverrides);
   const scenarios = useCioStore((s) => s.scenarios);
   const regimeIndicatorOverrides = useCioStore((s) => s.regimeIndicatorOverrides);
   const riskIndicatorOverrides = useCioStore((s) => s.riskIndicatorOverrides);
@@ -19,14 +29,20 @@ export function SnapshotHistoryCard() {
 
   const handleExportJson = () => {
     const payload = {
+      schemaVersion: 2,
       asOf: BASELINE_ANCHORS.asOfIso,
+      activeTenor: normalizeFxTenor(activeTenor),
+      pcSdlRateMode,
+      masPassThroughEnabled,
       fx,
+      oisCurveOverrides,
       scenarios,
       regimeIndicatorOverrides,
       riskIndicatorOverrides,
       houseViewIndicatorOverrides,
       assetOverrides,
       auditLog,
+      snapshots,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
@@ -39,7 +55,7 @@ export function SnapshotHistoryCard() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast('Exported CIO House View JSON');
+    showToast('Exported CIO House View JSON (v2)');
   };
 
   return (
@@ -87,36 +103,54 @@ export function SnapshotHistoryCard() {
                 No snapshots saved yet. Click <strong>Save View</strong> in the header to store today&apos;s House View.
               </div>
             ) : (
-              snapshots.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 tabular-nums"
-                >
-                  <div>
-                    <div className="font-semibold text-slate-800">{s.timestamp}</div>
-                    <div className="text-[11px] text-slate-500">
-                      USD/SGD: {s.usdHedgeReturnPct >= 0 ? '+' : '-'}
-                      {Math.abs(s.usdHedgeReturnPct).toFixed(2)}% • Crisis {s.crisisScore}/100
+              snapshots.map((s) => {
+                const tenor = normalizeFxTenor(s.activeTenor);
+                const hasRoro =
+                  typeof s.roroScore === 'number' && Number.isFinite(s.roroScore);
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 tabular-nums"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-semibold text-slate-800">
+                          {s.timestamp}
+                        </span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                          {tenor}
+                        </span>
+                        {s.regimeLabel && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 truncate">
+                            {s.regimeLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        USD/SGD ({tenor}): {formatSignedPct(s.usdHedgeReturnPct)} • Crisis{' '}
+                        {s.crisisScore}/100
+                        {hasRoro ? ` • RORO ${s.roroScore}/100` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => restoreSnapshot(s.id)}
+                        className="text-blue-700 hover:text-blue-900 font-semibold"
+                      >
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteSnapshot(s.id)}
+                        className="text-rose-600 hover:text-rose-800"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => restoreSnapshot(s.id)}
-                      className="text-blue-700 hover:text-blue-900 font-semibold"
-                    >
-                      Restore
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteSnapshot(s.id)}
-                      className="text-rose-600 hover:text-rose-800"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         ) : (
@@ -146,12 +180,12 @@ export function SnapshotHistoryCard() {
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    {STANCE_LABELS[entry.priorStance]} →{' '}
+                    {STANCE_LABELS[entry.priorStance] ?? '—'} →{' '}
                     <strong className="text-slate-900">
-                      {STANCE_LABELS[entry.newStance]}
+                      {STANCE_LABELS[entry.newStance] ?? '—'}
                     </strong>{' '}
                     <span className="text-slate-400">
-                      (Model: {STANCE_LABELS[entry.modelBaseline]})
+                      (Model: {STANCE_LABELS[entry.modelBaseline] ?? '—'})
                     </span>
                   </div>
                 </div>

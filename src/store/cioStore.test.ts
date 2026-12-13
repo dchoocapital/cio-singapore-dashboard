@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_FX, DEFAULT_SCENARIO_PROBS } from '../data/baselineDec2026';
+import {
+  BASELINE_ASSETS,
+  DEFAULT_FX,
+  DEFAULT_SCENARIO_PROBS,
+} from '../data/baselineDec2026';
 import { BASELINE_LIQUIDITY_SCORE } from '../pillars/p1-regime/model';
 import {
   BASELINE_CRISIS_SCORE,
@@ -11,10 +15,22 @@ import { deriveCioModels, useCioStore } from './cioStore';
 
 describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)', () => {
   beforeEach(() => {
+    const defaultAssetOverrides = Object.fromEntries(
+      BASELINE_ASSETS.map((a) => [
+        a.id,
+        {
+          tacticalOverride: null,
+          strategic: a.defaultStrategic,
+          driver: a.defaultDriver,
+          mom: a.defaultMom,
+        },
+      ])
+    );
     useCioStore.setState({
       regimeIndicatorOverrides: {},
       riskIndicatorOverrides: {},
       houseViewIndicatorOverrides: {},
+      assetOverrides: defaultAssetOverrides,
       activeRiskEpisodeId: null,
       fx: { ...DEFAULT_FX },
       oisCurveOverrides: {},
@@ -41,10 +57,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
   it('propagates Pillar 4 4B OIS & basis edits to Pillar 2A Funding Stress, Carry Watch, and Pillar 3 floating/hedged yields', () => {
     const baseDerived = deriveCioModels(useCioStore.getState());
-    // Live Dec 2026 Market OIS 1Y baseline: SOFR 4.51%, SORA 1.77%, basis -13 bps -> -2.7461% (-356 pips)
-    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7461, 3);
+    // Live Dec 11, 2026 Market OIS 1Y baseline: SOFR 4.49%, SORA 1.77%, basis -12 bps -> -2.7180% (-352 pips)
+    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7180, 3);
     expect(baseDerived.crisis.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(baseDerived.crisis.score).toBe(22);
+    expect(baseDerived.crisis.score).toBe(21);
     expect(baseDerived.crisis.band).toBe('Low Stress');
     expect(baseDerived.roro.score).toBe(BASELINE_RORO_SCORE);
     expect(baseDerived.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
@@ -53,7 +69,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(baseIg.hedgedYield!.beatsSg10y).toBe(true);
     expect(baseIg.hedgedYield!.pickupVsSg10yBps).toBeGreaterThan(70);
 
-    // Raise Pillar 4B SOFR OIS by +157 bps above live curve: updates Carry Watch + P3/P4 multiplicative hedged yields without triggering Systemic Crisis
+    // Raise Pillar 4B SOFR OIS above live curve: updates Carry Watch + P3/P4 multiplicative hedged yields without triggering Systemic Crisis
     useCioStore.getState().importOisQuotes({
       'sofr-1m': 5.76,
       'sofr-3m': 5.85,
@@ -62,16 +78,16 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     });
     const updated = deriveCioModels(useCioStore.getState());
     expect(updated.fxState.spotSofrPct).toBeCloseTo(5.76, 2);
-    // (1 + 0.0177 - 0.0013) / (1 + 0.0608) - 1 = -4.1855%
-    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1855, 3);
-    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.19%');
+    // (1 + 0.0177 - 0.0012) / (1 + 0.0608) - 1 = -4.1761%
+    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1761, 3);
+    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.18%');
     expect(updated.crisis.sgdCarryWatch.tone).toBe('rose');
     expect(updated.crisis.score).toBe(BASELINE_CRISIS_SCORE);
 
     // Pillar 3 US IG Credit exact multiplicative SGD-hedged yield & bps pickup recalculate live
     const updatedIg = updated.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
     const expectedIgHedged =
-      ((1 + 0.0592) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
+      ((1 + 0.0594) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
     expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(expectedIgHedged, 4);
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
@@ -84,8 +100,8 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const chartIg = updated.hedgedYieldRows.find((r) => r.assetId === 'cr-ig')!;
     expect(chartIg.hedgedYieldPct).toBeCloseTo(updatedIg.hedgedYield!.hedgedYieldPct, 4);
 
-    // Widening Pillar 4B 1Y USD/SGD cross-currency basis to -78 bps (-65 bps squeeze vs -13 bps baseline) spikes Pillar 2A Funding Stress & Crisis Score
-    useCioStore.getState().setOisQuote('usd-basis-1y', -78);
+    // Widening Pillar 4B 1Y USD/SGD cross-currency basis to -77 bps (-65 bps squeeze vs -12 bps baseline) spikes Pillar 2A Funding Stress & Crisis Score
+    useCioStore.getState().setOisQuote('usd-basis-1y', -77);
     const basisShocked = deriveCioModels(useCioStore.getState());
     expect(basisShocked.fxState.activeUsdBasisDeltaBps).toBe(-65);
     const fundingTw = basisShocked.crisis.tripwires.find(
@@ -94,22 +110,27 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(fundingTw.tone).toBe('rose');
     expect(basisShocked.crisis.score).toBeGreaterThan(BASELINE_CRISIS_SCORE);
 
-    // Quick shock Fed -50 bps (0.55x SORA) updates 4B SOFR & SORA + P3 floating PC while keeping Pillar 1 sg-sora independent
+    // Quick shock Fed -50 bps (0.55x SORA) updates 4B SOFR & SORA + P3 floating PC AND canonically syncs Pillar 1 sg-sora by delta (-28 bps: 1.43% -> 1.15%)
     useCioStore.getState().resetFx();
     useCioStore.getState().importOisQuotes(buildQuickCurveShockOverrides('fed-cut-50'));
     const afterFedCut = deriveCioModels(useCioStore.getState());
-    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.69, 2);
-    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.34, 2);
+    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.74, 2);
+    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.39, 2);
     const fedCutPc = afterFedCut.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(9.01, 2); // 1Y SOFR 4.01% + 500 bps
+    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(8.99, 2); // 1Y SOFR 3.99% + 500 bps
     const p1Sora = afterFedCut.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
-    expect(p1Sora.value).toBe(1.43);
-    expect(afterFedCut.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
+    expect(p1Sora.value).toBeCloseTo(1.15, 2);
+    useCioStore.getState().resetFx();
+    const afterFxReset = deriveCioModels(useCioStore.getState());
+    const p1SoraReset = afterFxReset.regime.subScores
+      .find((s) => s.id === 'liquidityRealRates')!
+      .indicators.find((i) => i.def.id === 'sg-sora')!;
+    expect(p1SoraReset.value).toBeCloseTo(1.43, 2);
   });
 
-  it('wires Pillar 2 Stress & RORO Appetite live into Pillar 3 M_Regime & T_Momentum while keeping Pillar 1 independent', () => {
+  it('wires Pillar 2 Stress & RORO Appetite live into Pillar 3 M_Regime & T_Momentum and canonically syncs shared series on episode replay', () => {
     const store = useCioStore.getState();
     const baseDerived = deriveCioModels(store);
     const baseUsEq = baseDerived.houseViewRows.find((r) => r.asset.id === 'eq-us')!;
@@ -124,29 +145,70 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(shocked.roro.regimeLabel).toBe('Deep Risk-Off');
     expect(shocked.riskMatrix.find((r) => r.id === 'mx-us')?.crisisOverridden).toBe(true);
 
-    // Pillar 3 US Equities drops on BOTH M_Regime (Crisis Stress) and T_Momentum (RORO)
+    // Pillar 3 US Equities drops on M_Regime (Crisis Stress) & pins T_Momentum at -2.0 floor (and drops sharply vs Risk-On Dec 2025)
     const shockedUsEq = shocked.houseViewRows.find((r) => r.asset.id === 'eq-us')!;
     expect(shockedUsEq.factors.macro).toBeLessThan(baseUsEq.factors.macro);
-    expect(shockedUsEq.factors.momentum).toBeLessThan(baseUsEq.factors.momentum);
+    expect(shockedUsEq.factors.momentum).toBeLessThanOrEqual(baseUsEq.factors.momentum);
+    expect(shockedUsEq.factors.momentum).toBe(-2);
     expect(shockedUsEq.modelStance).toBeLessThan(baseUsEq.modelStance);
 
-    // Pillar 3 SG 10Y SGS safe-haven improves on both macro and momentum
-    const shockedSgGov = shocked.houseViewRows.find((r) => r.asset.id === 'fi-sg')!;
-    expect(shockedSgGov.factors.macro).toBeGreaterThan(baseSgGov.factors.macro);
-    expect(shockedSgGov.factors.momentum).toBeGreaterThan(baseSgGov.factors.momentum);
+    // Verify constructive Risk-On episode (dec-2025) lifts T_Momentum strictly above Mar 2020 Deep Risk-Off
+    store.applyRiskEpisodePreset('dec-2025');
+    const riskOnUsEq = deriveCioModels(useCioStore.getState()).houseViewRows.find(
+      (r) => r.asset.id === 'eq-us'
+    )!;
+    expect(riskOnUsEq.factors.momentum).toBeGreaterThan(shockedUsEq.factors.momentum);
+    // Re-apply mar-2020 for remainder of test
+    store.applyRiskEpisodePreset('mar-2020');
 
-    // Pillar 1 us-hy-oas stays completely independent of Pillar 2's 880 bps shock
+    // Under P0-4 regime-conditional stock-bond correlation:
+    // At Dec 5 sticky-inflation baseline (inflationPolicyScore < 35), crisis stress penalizes duration;
+    // when disinflationary macro (Mar 2020 Core PCE 1.7%, SG CPI 0.0%) is also active, SG 10Y SGS acts as a safe-haven ballast!
+    const shockedSgGovInfl = shocked.houseViewRows.find((r) => r.asset.id === 'fi-sg')!;
+    expect(shockedSgGovInfl.factors.macro).toBeLessThan(baseSgGov.factors.macro);
+
+    const disinflDerived = deriveCioModels({
+      ...shockedState,
+      regimeIndicatorOverrides: {
+        ...shockedState.regimeIndicatorOverrides,
+        'us-core-pce': 1.7,
+        'us-infl-impulse': -0.8,
+        'sg-core-cpi': 0.0,
+      },
+    });
+    const disinflSgGov = disinflDerived.houseViewRows.find((r) => r.asset.id === 'fi-sg')!;
+    expect(disinflSgGov.factors.macro).toBeGreaterThan(baseSgGov.factors.macro);
+    expect(disinflSgGov.factors.momentum).toBeGreaterThan(baseSgGov.factors.momentum);
+
+    // Canonical P0-7 sync: Mar 2020 episode's 880 bps HY OAS & SPX -22.5% vs 200D sync atomically into P1 & P3
     const p1Hy = shocked.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'us-hy-oas')!;
-    expect(p1Hy.value).toBe(368);
+    expect(p1Hy.value).toBe(880);
+    expect(shockedState.houseViewIndicatorOverrides['hy-oas']).toBe(880);
+    expect(shockedState.houseViewIndicatorOverrides['us-spx-200d']).toBe(
+      shockedState.riskIndicatorOverrides['spx-200d']
+    );
 
-    // CIO Brief Markdown reflects live Pillar 2 Stress, RORO, and active Risk Overrides
-    const md = generateCioBriefMarkdown(shocked, shockedState.scenarios, shockedState.fx);
+    // CIO Brief Markdown reflects live Pillar 2 Stress, RORO, 2C Matrix Crisis Gate, Episode Replay, and active Risk Overrides
+    const md = generateCioBriefMarkdown(
+      shocked,
+      shockedState.scenarios,
+      shockedState.fx,
+      shockedState.auditLog,
+      shockedState.activeRiskEpisodeId
+    );
     expect(md).toContain('Systemic Stress Index (2A):');
     expect(md).toContain('Cross-Asset RORO Appetite (2B):');
     expect(md).toContain('Deep Risk-Off');
     expect(md).toContain('Active 02 Risk Overrides:');
+    expect(md).toContain('2C Dynamic Sleeve Risk Matrix (Crisis Gate Active)');
+    expect(md).toContain('Active Historical Risk Replay:');
+
+    // Resetting risk gauge cleanly clears synced shared overrides in P1 & P3
+    useCioStore.getState().resetRiskGauge();
+    expect(useCioStore.getState().regimeIndicatorOverrides['us-hy-oas']).toBeUndefined();
+    expect(useCioStore.getState().houseViewIndicatorOverrides['hy-oas']).toBeUndefined();
   });
 
   it('propagates Pillar 1 actual indicator shocks to Quadrant, Pillar 3 Macro & SG Real Yield, and CIO Brief', () => {
@@ -223,12 +285,24 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(usEq.scenarioMetric!.expectedReturnPct).toBeLessThan(0);
     expect(usEq.scenarioMetric!.signFlipped).toBe(true);
 
-    const md = generateCioBriefMarkdown(derived, state.scenarios, state.fx);
+    const md = generateCioBriefMarkdown(
+      derived,
+      state.scenarios,
+      state.fx,
+      state.auditLog,
+      state.activeRiskEpisodeId
+    );
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
-    expect(md).toContain('Snapshot As Of: Dec 5, 2026');
+    expect(md).toContain('Snapshot As Of: Dec 11, 2026');
     expect(md).toContain('Ref SOFR 5.76%');
-    expect(md).toContain('-4.19% p.a.');
-    expect(md).not.toContain('MAS S$NEER');
+    expect(md).toContain('-4.18% p.a.');
+    expect(md).toContain('MAS S$NEER Band & Dynamic Hedge Policy:');
+    expect(md).toContain('10Y FX Roll-Risk Disclosure:');
+    expect(md).toContain('Portfolio Active-Tilt Balance:');
+    expect(md).toContain('[SIGN FLIP]');
+    expect(md).toContain('[2.18% SGD Base Benchmark]');
+    expect(md).toContain('12M E[R] Currency Basis Footnote:');
+    expect(md).toContain('## 5. Conviction Audit Log (1 recorded event)');
     expect(md).toContain('**Downside Risk (75%)');
     expect(md).toContain('Sum = 100%');
 
@@ -321,7 +395,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(shocked.fxState.oisOverrideCount).toBe(2);
     // 1M & 3M USD OIS remain untouched when only sofr-1y is overridden
     expect(shocked.fxState.usdSgd.tenor).toBe('3M');
-    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.28, 4);
+    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.32, 4);
     expect(shocked.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(shocked.fxState.audExecution.recommendation).toBe('Roll 3M Forward');
 
@@ -363,7 +437,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const baseMatrix = deriveCioModels(store).riskMatrix;
     const baseUs = baseMatrix.find((r) => r.id === 'mx-us')!;
     const baseGov = baseMatrix.find((r) => r.id === 'mx-gov')!;
-    expect(baseUs.valuationLabel).toContain('17.1x');
+    expect(baseUs.valuationLabel).toContain('16.6x');
     expect(baseUs.valuationBucket).toBe('Cheap');
     expect(baseGov.valuationLabel).toContain('2.78%');
     expect(baseGov.valuationBucket).toBe('Cheap');
@@ -382,5 +456,94 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(updatedGov.valuationLabel).toContain('0.40%');
     expect(updatedGov.valuationBucket).toBe('Rich');
     expect(updatedGov.valuationPercentile).toBeGreaterThan(baseGov.valuationPercentile);
+  });
+
+  it('enforces canonical bidirectional sync across all 10 shared series and clamps out-of-range store imports (P0-7, P1-8)', () => {
+    const store = useCioStore.getState();
+
+    // 1. P1 -> P3 earnings & real yield sync
+    store.setRegimeIndicator('sp500-ntm-eps', -8.0);
+    store.setRegimeIndicator('sp500-eps-rev', -12.0);
+    store.setRegimeIndicator('apxj-eps-rev', -10.0);
+    store.setRegimeIndicator('us-10y-real', 1.1);
+    let st = useCioStore.getState();
+    expect(st.houseViewIndicatorOverrides['us-ntm-eps']).toBe(-8.0);
+    expect(st.houseViewIndicatorOverrides['us-eps-rev']).toBe(-12.0);
+    expect(st.houseViewIndicatorOverrides['asia-eps-rev']).toBe(-10.0);
+    expect(st.houseViewIndicatorOverrides['us10y-real-tips']).toBe(1.1);
+
+    // 2. P3 -> P1/P2 reverse sync
+    store.setHouseViewIndicator('hy-oas', 620);
+    store.setHouseViewIndicator('hy-oas-3m', 110);
+    store.setHouseViewIndicator('us-spx-200d', -9.5);
+    store.setHouseViewIndicator('asia-apxj-200d', -11.0);
+    store.setHouseViewIndicator('sg-sti-200d', -6.5);
+    st = useCioStore.getState();
+    expect(st.regimeIndicatorOverrides['us-hy-oas']).toBe(620);
+    expect(st.riskIndicatorOverrides['us-hy-oas']).toBe(620);
+    expect(st.riskIndicatorOverrides['hy-oas-3m']).toBe(110);
+    expect(st.riskIndicatorOverrides['spx-200d']).toBe(-9.5);
+    expect(st.riskIndicatorOverrides['apxj-200d']).toBe(-11.0);
+    expect(st.riskIndicatorOverrides['sti-200d']).toBe(-6.5);
+
+    // 3. P1 sg-sora -> P4 sora-1m delta sync (+1.00%: 1.43 -> 2.43 maps 1.67 -> 2.67)
+    store.setRegimeIndicator('sg-sora', 2.43);
+    expect(useCioStore.getState().oisCurveOverrides['sora-1m']).toBeCloseTo(2.67, 2);
+
+    // 4. Out-of-range imports are clamped cleanly to [def.min, def.max]
+    store.importRegimeIndicators({ 'us-pmi': 999 });
+    store.importRiskIndicators({ vix: 500 });
+    store.importHouseViewIndicators({ 'sg10y-yield': 8.0 });
+    st = useCioStore.getState();
+    expect(st.regimeIndicatorOverrides['us-pmi']).toBe(68);
+    expect(st.riskIndicatorOverrides.vix).toBe(85);
+    expect(st.houseViewIndicatorOverrides['sg10y-yield']).toBe(5.0);
+  });
+
+  it('guards tactical overrides, preserves MoM on same-dot click/reset, logs snapshot restores, increments toastId, and prevents episode basis double-count', () => {
+    const store = useCioStore.getState();
+    const initialMom = store.assetOverrides['eq-us'].mom;
+
+    // Clicking active dot or passing NaN is a no-op (preserves MoM & auditLog)
+    store.setAssetTactical('eq-us', 2);
+    store.setAssetTactical('eq-us', Number.NaN);
+    expect(useCioStore.getState().assetOverrides['eq-us'].mom).toBe(initialMom);
+    expect(useCioStore.getState().auditLog).toHaveLength(0);
+
+    // Override -> resetAssetToModel restores defaultMom (no bogus down arrow)
+    store.setAssetTactical('eq-us', 4);
+    expect(useCioStore.getState().auditLog).toHaveLength(1);
+    store.resetAssetToModel('eq-us');
+    expect(useCioStore.getState().assetOverrides['eq-us'].mom).toBe(initialMom);
+    expect(useCioStore.getState().auditLog).toHaveLength(2);
+
+    // Save snapshot -> override -> restoreSnapshot records snapshot-restore audit entry
+    store.saveSnapshot();
+    const snapId = useCioStore.getState().snapshots[0].id;
+    expect(snapId).toMatch(/^snap_\d+_[a-z0-9]{4}$/);
+    store.setAssetTactical('eq-us', 0);
+    const auditBeforeRestore = useCioStore.getState().auditLog.length;
+    store.restoreSnapshot(snapId);
+    const afterRestoreLog = useCioStore.getState().auditLog;
+    expect(afterRestoreLog.length).toBeGreaterThan(auditBeforeRestore);
+    expect(afterRestoreLog[0].action).toBe('snapshot-restore');
+
+    // Consecutive identical toasts increment toastId cleanly
+    const id1 = useCioStore.getState().toastId;
+    store.showToast('Saved');
+    const id2 = useCioStore.getState().toastId;
+    store.showToast('Saved');
+    const id3 = useCioStore.getState().toastId;
+    expect(id2).toBe(id1 + 1);
+    expect(id3).toBe(id2 + 1);
+
+    // Episode replay suspends live P4 basis add-on to prevent double-counting funding stress (P2-3)
+    store.setOisQuote('usd-basis-1y', -78);
+    store.applyRiskEpisodePreset('mar-2020');
+    const epDerived = deriveCioModels(useCioStore.getState());
+    const fundingInd = epDerived.crisis.indicators.find(
+      (i) => i.def.id === 'usd-sgd-funding'
+    )!;
+    expect(fundingInd.basisAddonBps ?? 0).toBe(0);
   });
 });

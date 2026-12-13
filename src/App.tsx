@@ -15,6 +15,7 @@ export function App() {
   const regimeIndicatorOverrides = useCioStore((s) => s.regimeIndicatorOverrides);
   const riskIndicatorOverrides = useCioStore((s) => s.riskIndicatorOverrides);
   const houseViewIndicatorOverrides = useCioStore((s) => s.houseViewIndicatorOverrides);
+  const activeRiskEpisodeId = useCioStore((s) => s.activeRiskEpisodeId);
   const fx = useCioStore((s) => s.fx);
   const oisCurveOverrides = useCioStore((s) => s.oisCurveOverrides);
   const activeTenor = useCioStore((s) => s.activeTenor);
@@ -28,6 +29,7 @@ export function App() {
         regimeIndicatorOverrides,
         riskIndicatorOverrides,
         houseViewIndicatorOverrides,
+        activeRiskEpisodeId,
         fx,
         oisCurveOverrides,
         activeTenor,
@@ -39,6 +41,7 @@ export function App() {
       regimeIndicatorOverrides,
       riskIndicatorOverrides,
       houseViewIndicatorOverrides,
+      activeRiskEpisodeId,
       fx,
       oisCurveOverrides,
       activeTenor,
@@ -56,8 +59,10 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <ExecutiveHeader derived={derived} />
-      <NavigationBar />
+      <div className="sticky top-0 z-30">
+        <ExecutiveHeader derived={derived} />
+        <NavigationBar />
+      </div>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {(showP1 || showP2) && (

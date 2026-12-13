@@ -11,7 +11,6 @@ import { IndicatorControlRow } from '../../../shared/IndicatorControlRow';
 import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
 import { useCioStore } from '../../../store/cioStore';
 import {
-  FACTOR_WEIGHTS,
   parseImportedHouseViewPayload,
   type HouseViewComputedRow,
 } from '../model';
@@ -68,6 +67,7 @@ function getZBadgeTone(z: number): string {
 }
 
 export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
+  const sleeveFilter = useCioStore((s) => s.sleeveFilter);
   const selectedAssetId = useCioStore((s) => s.selectedAssetId);
   const setSelectedAssetId = useCioStore((s) => s.setSelectedAssetId);
   const resetAssetToModel = useCioStore((s) => s.resetAssetToModel);
@@ -86,8 +86,16 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
+  const visibleRows =
+    sleeveFilter === 'all'
+      ? rows
+      : rows.filter((r) => r.asset.sleeve === sleeveFilter);
+
   const activeRow =
-    rows.find((r) => r.asset.id === selectedAssetId) ?? rows[0] ?? null;
+    visibleRows.find((r) => r.asset.id === selectedAssetId) ??
+    visibleRows[0] ??
+    rows[0] ??
+    null;
 
   if (!activeRow) return null;
 
@@ -119,10 +127,17 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
     setImportText('');
   };
 
-  const activeAssetIndicatorCount =
+  const totalSignalCount =
+    (activeRow.factorBreakdowns.macro.macroDrivers?.length ?? 0) +
     activeRow.factorBreakdowns.fundamentals.indicators.length +
     activeRow.factorBreakdowns.valuation.indicators.length +
-    activeRow.factorBreakdowns.momentum.indicators.length;
+    activeRow.factorBreakdowns.momentum.indicators.length +
+    (activeRow.factorBreakdowns.momentum.roroOverlay ? 1 : 0);
+
+  const mW = activeRow.factorBreakdowns.macro.weight;
+  const fW = activeRow.factorBreakdowns.fundamentals.weight;
+  const vW = activeRow.factorBreakdowns.valuation.weight;
+  const tW = activeRow.factorBreakdowns.momentum.weight;
 
   return (
     <div className="border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
@@ -135,6 +150,22 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
               <h3 className="text-xs font-semibold text-slate-900">
                 Sub-Section 3B • Quantitative 4-Factor Scorecard &amp; Underlying Indicators
               </h3>
+              {activeRow.weightRegime === 'crisis-value-trap' && (
+                <span
+                  data-testid="p3-crisis-weight-badge"
+                  className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold"
+                >
+                  Crisis Value-Trap Weights (35/30/10/25)
+                </span>
+              )}
+              {activeRow.weightRegime === 'crisis-flight-to-quality' && (
+                <span
+                  data-testid="p3-ftq-weight-badge"
+                  className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-semibold"
+                >
+                  Flight-to-Quality Weights (35/20/20/25)
+                </span>
+              )}
               {activeRow.hasIndicatorOverrides && (
                 <span
                   data-testid="p3-asset-whatif-badge"
@@ -145,7 +176,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
               )}
             </div>
             <p className="text-[11px] text-slate-500">
-              Formula: 0.25·M + 0.30·F + 0.25·V + 0.20·T | Z-scores clamped to [-2, +2] | Cutoffs: &lt;-1.0 (0), [-1.0,-0.35) (1), [-0.35,0.35] (2), (0.35,1.0] (3), &gt;1.0 (4)
+              Formula: {mW.toFixed(2)}·M + {fW.toFixed(2)}·F + {vW.toFixed(2)}·V + {tW.toFixed(2)}·T | Z-scores clamped to [-2, +2] | Cutoffs: &lt;-1.0 (0), [-1.0,-0.35) (1), [-0.35,0.35] (2), (0.35,1.0] (3), &gt;1.0 (4)
             </p>
           </div>
         </div>
@@ -163,7 +194,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
             onChange={(e) => setSelectedAssetId(e.target.value)}
             className="text-xs px-2.5 py-1 rounded-md border border-slate-200 bg-white font-medium text-slate-800"
           >
-            {rows.map((r) => (
+            {visibleRows.map((r) => (
               <option key={r.asset.id} value={r.asset.id}>
                 {r.asset.name}
                 {r.hasIndicatorOverrides ? ' (What-If)' : ''}
@@ -174,6 +205,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
           <button
             type="button"
             data-testid="btn-p3-toggle-all-indicators"
+            aria-expanded={allExpanded}
             onClick={toggleAllExpanded}
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition ${
               allExpanded
@@ -184,8 +216,8 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
             <SlidersHorizontal className="w-3 h-3" />
             <span>
               {allExpanded
-                ? 'Hide Indicators'
-                : `Inspect ${activeAssetIndicatorCount} Inputs`}
+                ? 'Hide Signals'
+                : `Inspect All ${totalSignalCount} Signals`}
             </span>
           </button>
 
@@ -245,8 +277,9 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
           {FACTOR_META.map((fm) => {
             const breakdown = activeRow.factorBreakdowns[fm.key];
             const val = breakdown.score;
-            const weight = FACTOR_WEIGHTS[fm.key];
+            const weight = breakdown.weight;
             const contribution = val * weight;
+            const weightPctLabel = `${Math.round(weight * 100)}%`;
             const pctFromCenter = (Math.abs(val) / 2) * 50;
             const isPos = val >= 0;
             const isOpen = expandedFactors[fm.key];
@@ -275,7 +308,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                   <div className="flex items-center justify-between text-xs gap-2">
                     <span className="font-semibold text-slate-800">{fm.label}</span>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
-                      Wt {fm.weightLabel}
+                      Wt {weightPctLabel}
                     </span>
                   </div>
 
@@ -495,7 +528,7 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                             <strong className="text-slate-900">
                               {breakdown.roroOverlay.roroScore}/100
                             </strong>{' '}
-                            (Baseline {breakdown.roroOverlay.baselineRoroScore}/100)
+                            (vs. {breakdown.roroOverlay.baselineRoroScore} neutral)
                           </span>
                         }
                         historyContext={
@@ -593,7 +626,8 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
               <>
                 <span className="text-[11px] font-semibold text-red-700">
                   Override Δ: {activeRow.overrideDelta > 0 ? '+' : ''}
-                  {activeRow.overrideDelta} notch
+                  {activeRow.overrideDelta}{' '}
+                  {Math.abs(activeRow.overrideDelta) === 1 ? 'notch' : 'notches'}
                 </span>
                 <button
                   type="button"
@@ -602,6 +636,23 @@ export function FactorScorecardDrawer({ rows }: FactorScorecardDrawerProps) {
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reset to Model</span>
+                </button>
+              </>
+            ) : activeRow.isPinned ? (
+              <>
+                <span
+                  data-testid="p3-scorecard-pinned-status"
+                  className="text-[11px] font-semibold text-amber-800"
+                >
+                  Pinned (matches model)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => resetAssetToModel(activeRow.asset.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Unpin</span>
                 </button>
               </>
             ) : (

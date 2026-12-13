@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import {
@@ -11,7 +11,7 @@ import {
   Upload,
   Zap,
 } from 'lucide-react';
-import { BASELINE_ANCHORS } from '../../../data/baselineDec2026';
+import { BASELINE_ANCHORS, formatShortAsOf } from '../../../data/baselineDec2026';
 import { FX_OIS_CURVE_DEC2026 } from '../../../data/fxCurveDec2026';
 import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
 import { useCioStore } from '../../../store/cioStore';
@@ -64,6 +64,119 @@ function fmtSignedPct(val: number): string {
 
 function fmtSignedPips(pips: number): string {
   return `${pips >= 0 ? '+' : ''}${pips} pips`;
+}
+
+interface DraftNumericInputProps {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  decimals: number;
+  ariaLabel: string;
+  testId: string;
+  className: string;
+  onCommit: (nextValue: number) => void;
+}
+
+/**
+ * P3-1: Local draft-string numeric input allowing backspace to "", typing "-", or
+ * intermediate decimals like "4." without snapping back mid-keystroke.
+ */
+function DraftNumericInput({
+  value,
+  min,
+  max,
+  step,
+  decimals,
+  ariaLabel,
+  testId,
+  className,
+  onCommit,
+}: DraftNumericInputProps) {
+  const formattedExternal = Number.isFinite(value)
+    ? String(decimals === 0 ? Math.round(value) : Number(value.toFixed(decimals)))
+    : '';
+  const [draftText, setDraftText] = useState<string>(formattedExternal);
+  const [isFocused, setIsFocused] = useState(false);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setDraftText(formattedExternal);
+    }
+  }, [formattedExternal, isFocused]);
+
+  const commitDraft = () => {
+    const trimmed = draftText.trim();
+    if (!trimmed) {
+      setDraftText(formattedExternal);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      const clamped = Math.min(max, Math.max(min, parsed));
+      const normalized =
+        decimals === 0 ? Math.round(clamped) : Number(clamped.toFixed(decimals));
+      onCommit(normalized);
+      setDraftText(String(normalized));
+    } else {
+      setDraftText(formattedExternal);
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      data-testid={testId}
+      value={draftText}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => {
+        setIsFocused(false);
+        commitDraft();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraftText(raw);
+        const trimmed = raw.trim();
+        if (
+          trimmed === '' ||
+          trimmed === '-' ||
+          trimmed === '.' ||
+          trimmed === '-.' ||
+          trimmed.endsWith('.')
+        ) {
+          return;
+        }
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed)) {
+          onCommit(decimals === 0 ? Math.round(parsed) : parsed);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          commitDraft();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraftText(formattedExternal);
+          setIsFocused(false);
+          e.currentTarget.blur();
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const delta = e.key === 'ArrowUp' ? step : -step;
+          const baseVal = Number.isFinite(Number(draftText))
+            ? Number(draftText)
+            : value;
+          const next = Math.min(max, Math.max(min, baseVal + delta));
+          const normalized =
+            decimals === 0 ? Math.round(next) : Number(next.toFixed(decimals));
+          onCommit(normalized);
+          setDraftText(String(normalized));
+        }
+      }}
+      className={className}
+    />
+  );
 }
 
 export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
@@ -313,7 +426,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
         <div className="flex flex-wrap items-center gap-2.5">
           <label
             className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10.5px] text-slate-700"
-            title="Parallel shift across 1M–1Y SOFR OIS curve relative to Dec 5 market"
+            title={`Parallel shift across 1M–1Y SOFR OIS curve relative to ${formatShortAsOf()} market`}
           >
             <SlidersHorizontal className="w-3 h-3 text-slate-400" />
             <span className="font-medium">Parallel SOFR:</span>
@@ -497,18 +610,15 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                       {/* Editable Foreign OIS (%) */}
                       <td className="py-2 px-1.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-0.5 justify-end">
-                          <input
-                            type="number"
-                            step={0.01}
+                          <DraftNumericInput
+                            value={pt.rawForeignOisPct}
                             min={0}
                             max={12}
-                            aria-label={`${pt.foreignInputKey} rate`}
-                            data-testid={`input-ois-${pt.foreignInputKey}`}
-                            value={Number(pt.rawForeignOisPct.toFixed(2))}
-                            onChange={(e) => {
-                              const v = parseFloat(e.target.value);
-                              if (Number.isFinite(v)) setOisQuote(pt.foreignInputKey, v);
-                            }}
+                            step={0.01}
+                            decimals={2}
+                            ariaLabel={`${pt.foreignInputKey} rate`}
+                            testId={`input-ois-${pt.foreignInputKey}`}
+                            onCommit={(v) => setOisQuote(pt.foreignInputKey, v)}
                             className={`w-14 text-right rounded border px-1 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-red-500 ${
                               pt.foreignOverridden
                                 ? 'bg-red-50 border-red-300 text-red-900'
@@ -521,7 +631,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                               aria-label={`Reset ${pt.foreignInputKey}`}
                               onClick={() => resetOisQuote(pt.foreignInputKey)}
                               className="p-0.5 text-red-500 hover:text-red-700"
-                              title="Reset to Dec 5 quote"
+                              title={`Reset to ${formatShortAsOf()} quote`}
                             >
                               <RotateCcw className="w-2.5 h-2.5" />
                             </button>
@@ -532,18 +642,15 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                       {/* Editable SORA OIS (%) */}
                       <td className="py-2 px-1.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-0.5 justify-end">
-                          <input
-                            type="number"
-                            step={0.01}
+                          <DraftNumericInput
+                            value={pt.rawSoraOisPct}
                             min={0}
                             max={10}
-                            aria-label={`${pt.soraInputKey} rate`}
-                            data-testid={`input-ois-${pt.soraInputKey}`}
-                            value={Number(pt.rawSoraOisPct.toFixed(2))}
-                            onChange={(e) => {
-                              const v = parseFloat(e.target.value);
-                              if (Number.isFinite(v)) setOisQuote(pt.soraInputKey, v);
-                            }}
+                            step={0.01}
+                            decimals={2}
+                            ariaLabel={`${pt.soraInputKey} rate`}
+                            testId={`input-ois-${pt.soraInputKey}`}
+                            onCommit={(v) => setOisQuote(pt.soraInputKey, v)}
                             className={`w-14 text-right rounded border px-1 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-red-500 ${
                               pt.soraOverridden
                                 ? 'bg-red-50 border-red-300 text-red-900'
@@ -556,7 +663,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                               aria-label={`Reset ${pt.soraInputKey}`}
                               onClick={() => resetOisQuote(pt.soraInputKey)}
                               className="p-0.5 text-red-500 hover:text-red-700"
-                              title="Reset to Dec 5 quote"
+                              title={`Reset to ${formatShortAsOf()} quote`}
                             >
                               <RotateCcw className="w-2.5 h-2.5" />
                             </button>
@@ -567,18 +674,15 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                       {/* Editable Term Cross-Currency Basis (bps) */}
                       <td className="py-2 px-1.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-0.5 justify-end">
-                          <input
-                            type="number"
-                            step={1}
+                          <DraftNumericInput
+                            value={pt.rawBasisBps}
                             min={-150}
                             max={100}
-                            aria-label={`${pt.basisInputKey} basis`}
-                            data-testid={`input-ois-${pt.basisInputKey}`}
-                            value={Math.round(pt.rawBasisBps)}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              if (Number.isFinite(v)) setOisQuote(pt.basisInputKey, v);
-                            }}
+                            step={1}
+                            decimals={0}
+                            ariaLabel={`${pt.basisInputKey} basis`}
+                            testId={`input-ois-${pt.basisInputKey}`}
+                            onCommit={(v) => setOisQuote(pt.basisInputKey, v)}
                             className={`w-16 text-right rounded border px-1 py-0.5 text-[11px] font-semibold focus:outline-none focus:ring-1 focus:ring-red-500 ${
                               pt.basisOverridden
                                 ? 'bg-red-50 border-red-300 text-red-900'
@@ -591,7 +695,7 @@ export function CipTermCurveCard({ fxState }: CipTermCurveCardProps) {
                               aria-label={`Reset ${pt.basisInputKey}`}
                               onClick={() => resetOisQuote(pt.basisInputKey)}
                               className="p-0.5 text-red-500 hover:text-red-700"
-                              title="Reset to Dec 5 basis"
+                              title={`Reset to ${formatShortAsOf()} basis`}
                             >
                               <RotateCcw className="w-2.5 h-2.5" />
                             </button>

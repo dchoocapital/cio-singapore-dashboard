@@ -1,8 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { ChartData, ChartOptions, Plugin } from 'chart.js';
 import { Scatter } from 'react-chartjs-2';
+import { BASELINE_ANCHORS, formatShortAsOf } from '../../../data/baselineDec2026';
 import type { RegimeHorizon } from '../../../data/regimeIndicatorsDec2026';
-import type { QuadrantPoint, RegimeModelOutput } from '../model';
+import {
+  classifyRegime,
+  type QuadrantPoint,
+  type RegimeModelOutput,
+} from '../model';
 
 interface RegimeQuadrantCardProps {
   regime: RegimeModelOutput;
@@ -70,10 +75,14 @@ function getLabelOffset(id: string): { dx: number; dy: number; align: CanvasText
   }
 }
 
+interface QuadrantPluginState {
+  visiblePoints: QuadrantPoint[];
+  hasOverrides: boolean;
+  baselinePoint: { x: number; y: number };
+}
+
 function createQuadrantPlugin(
-  visiblePoints: QuadrantPoint[],
-  hasOverrides: boolean,
-  baselinePoint: { x: number; y: number }
+  stateRef: MutableRefObject<QuadrantPluginState>
 ): Plugin<'scatter'> {
   return {
     id: 'quadrantTrajectory',
@@ -138,6 +147,8 @@ function createQuadrantPlugin(
       } = chart;
       if (!chartArea || !x || !y) return;
 
+      const { visiblePoints, hasOverrides, baselinePoint } = stateRef.current;
+
       ctx.save();
 
       // Draw directional arrowheads along consecutive checkpoints
@@ -162,9 +173,13 @@ function createQuadrantPlugin(
 
       // Draw subtle halo ring around Today node
       const today = visiblePoints[visiblePoints.length - 1];
+      let todayPx: number | null = null;
+      let todayPy: number | null = null;
       if (today) {
         const tx = x.getPixelForValue(today.x);
         const ty = y.getPixelForValue(today.y);
+        todayPx = tx;
+        todayPy = ty;
         ctx.beginPath();
         ctx.arc(tx, ty, 12, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(220, 38, 38, 0.28)';
@@ -189,29 +204,71 @@ function createQuadrantPlugin(
         }
       }
 
-      // Draw crisp on-canvas milestone labels with white text halo
+      // Draw crisp on-canvas milestone labels with dynamic edge-flip & measureText bounds
       const drawMilestoneLabel = (
         px: number,
         py: number,
+        dataX: number,
+        dataY: number,
         text: string,
         id: string,
         variant: 'today' | 'trail' | 'ghost'
       ) => {
-        const { dx, dy, align } = getLabelOffset(id);
-        let lx = px + dx;
-        let ly = py + dy;
-        const leftGuard = align === 'left' ? 6 : align === 'center' ? 24 : 42;
-        const rightGuard = align === 'right' ? 6 : align === 'center' ? 24 : 42;
-        lx = Math.max(
-          chartArea.left + leftGuard,
-          Math.min(chartArea.right - rightGuard, lx)
-        );
-        ly = Math.max(chartArea.top + 22, Math.min(chartArea.bottom - 18, ly));
-
         ctx.font =
           variant === 'today'
             ? '700 10.5px Inter, sans-serif'
             : '600 9.5px Inter, sans-serif';
+        const textWidth = ctx.measureText(text).width;
+        const padX = 6;
+        const topSafeY = chartArea.top + 24;
+        const bottomSafeY = chartArea.bottom - 20;
+
+        let { dx, dy, align } = getLabelOffset(id);
+
+        // Flip vertical offset downward near top edge (y > 85 or colliding with quadrant headers)
+        if ((dataY > 85 || py + dy < topSafeY) && dy < 0) {
+          dy = variant === 'today' ? 17 : Math.max(14, Math.abs(dy));
+        } else if ((dataY < 12 || py + dy > bottomSafeY) && dy > 0) {
+          dy = -(variant === 'today' ? 17 : Math.max(14, Math.abs(dy)));
+        }
+
+        let lx = px + dx;
+        let ly = py + dy;
+
+        // Dynamically adjust horizontal alignment using measured text width near left/right edges
+        if (align === 'right' && (dataX < 10 || lx - textWidth < chartArea.left + padX)) {
+          align = 'left';
+          lx = px + Math.max(10, Math.abs(dx));
+        } else if (align === 'left' && (dataX > 90 || lx + textWidth > chartArea.right - padX)) {
+          align = 'right';
+          lx = px - Math.max(10, Math.abs(dx));
+        } else if (align === 'center') {
+          if (dataX < 10 || lx - textWidth / 2 < chartArea.left + padX) {
+            align = 'left';
+            lx = Math.max(chartArea.left + padX, px - 2);
+          } else if (dataX > 90 || lx + textWidth / 2 > chartArea.right - padX) {
+            align = 'right';
+            lx = Math.min(chartArea.right - padX, px + 2);
+          }
+        }
+
+        // Final measured-width clamp inside chartArea so labels never clip off canvas
+        const minLx =
+          align === 'left'
+            ? chartArea.left + padX
+            : align === 'center'
+            ? chartArea.left + padX + textWidth / 2
+            : chartArea.left + padX + textWidth;
+        const maxLx =
+          align === 'right'
+            ? chartArea.right - padX
+            : align === 'center'
+            ? chartArea.right - padX - textWidth / 2
+            : chartArea.right - padX - textWidth;
+
+        lx = Math.max(minLx, Math.min(maxLx, lx));
+        ly = Math.max(topSafeY, Math.min(bottomSafeY, ly));
+
         ctx.textAlign = align;
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 3;
@@ -232,6 +289,8 @@ function createQuadrantPlugin(
         drawMilestoneLabel(
           px,
           py,
+          pt.x,
+          pt.y,
           pt.shortLabel,
           pt.id,
           pt.id === 'today' ? 'today' : 'trail'
@@ -241,7 +300,21 @@ function createQuadrantPlugin(
       if (hasOverrides) {
         const bx = x.getPixelForValue(baselinePoint.x);
         const by = y.getPixelForValue(baselinePoint.y);
-        drawMilestoneLabel(bx, by, 'Dec 5 Base', 'baseline', 'ghost');
+        const distToToday =
+          todayPx !== null && todayPy !== null
+            ? Math.hypot(bx - todayPx, by - todayPy)
+            : Infinity;
+        if (distToToday >= 26) {
+          drawMilestoneLabel(
+            bx,
+            by,
+            baselinePoint.x,
+            baselinePoint.y,
+            `${formatShortAsOf()} Base`,
+            'baseline',
+            'ghost'
+          );
+        }
       }
 
       ctx.restore();
@@ -331,17 +404,22 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     }
 
     if (regime.hasOverrides) {
+      const baselineRegime = classifyRegime(
+        regime.baselinePoint.x,
+        regime.baselinePoint.y
+      ).label;
+      const shortAsOf = formatShortAsOf();
       datasets.push({
-        label: 'Dec 5 Baseline',
+        label: `${shortAsOf} Baseline`,
         data: [
           {
             x: regime.baselinePoint.x,
             y: regime.baselinePoint.y,
             id: 'baseline',
-            label: 'Dec 5, 2026 Baseline',
+            label: `${BASELINE_ANCHORS.asOf} Baseline`,
             shortLabel: 'Baseline',
-            dateLabel: 'Dec 5, 2026',
-            regime: 'Reflation / Late-Cycle',
+            dateLabel: BASELINE_ANCHORS.asOf,
+            regime: baselineRegime,
             narrative: 'Observed baseline before CIO What-If indicator adjustments.',
             isBaselineGhost: true,
           },
@@ -359,15 +437,18 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
     return { datasets };
   }, [visiblePoints, horizon, regime.hasOverrides, regime.baselinePoint]);
 
-  const plugin = useMemo(
-    () =>
-      createQuadrantPlugin(
-        visiblePoints,
-        regime.hasOverrides,
-        regime.baselinePoint
-      ),
-    [visiblePoints, regime.hasOverrides, regime.baselinePoint]
-  );
+  const pluginStateRef = useRef<QuadrantPluginState>({
+    visiblePoints,
+    hasOverrides: regime.hasOverrides,
+    baselinePoint: regime.baselinePoint,
+  });
+  pluginStateRef.current = {
+    visiblePoints,
+    hasOverrides: regime.hasOverrides,
+    baselinePoint: regime.baselinePoint,
+  };
+
+  const plugin = useMemo(() => createQuadrantPlugin(pluginStateRef), []);
 
   const options = useMemo<ChartOptions<'scatter'>>(
     () => ({
@@ -375,7 +456,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
       maintainAspectRatio: false,
       animation: { duration: 220 },
       layout: {
-        padding: { top: 8, right: 10, bottom: 4, left: 6 },
+        padding: { top: 16, right: 16, bottom: 14, left: 16 },
       },
       plugins: {
         legend: { display: false },
@@ -385,6 +466,15 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
           bodyFont: { family: 'Inter, sans-serif', size: 11 },
           padding: 10,
           displayColors: false,
+          filter: (tooltipItem, index, tooltipItems) => {
+            const currentId = (tooltipItem.raw as QuadrantDatum | undefined)?.id;
+            if (!currentId) return true;
+            return (
+              tooltipItems.findIndex(
+                (item) => (item.raw as QuadrantDatum | undefined)?.id === currentId
+              ) === index
+            );
+          },
           callbacks: {
             title: (items) => {
               const raw = items[0]?.raw as QuadrantDatum | undefined;
@@ -486,12 +576,7 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
         data-testid="p1-quadrant-chart"
         className="relative h-64 bg-slate-50/50 rounded-lg border border-slate-100 p-2"
       >
-        <Scatter
-          key={`${horizon}-${regime.hasOverrides ? 'ov' : 'base'}-${today?.x}-${today?.y}`}
-          data={data}
-          options={options}
-          plugins={[plugin]}
-        />
+        <Scatter data={data} options={options} plugins={[plugin]} />
       </div>
 
       {/* Compact 3Y Shift, 6M Velocity & Soft Regime Probability Strip */}
@@ -525,6 +610,15 @@ export function RegimeQuadrantCard({ regime }: RegimeQuadrantCardProps) {
           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium">
             Slowdown {probs.slowdown}%
           </span>
+          {regime.isBorderline && (
+            <span
+              data-testid="p1-quadrant-borderline-pill"
+              className="ml-auto px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/80 text-[10px] font-medium"
+              title="Within ±3 pts of the (50, 50) regime boundary"
+            >
+              Borderline (50 ± 3)
+            </span>
+          )}
         </div>
       </div>
     </div>

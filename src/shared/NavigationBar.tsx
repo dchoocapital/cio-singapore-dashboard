@@ -68,7 +68,10 @@ export function NavigationBar() {
   const subOptions = activeView !== 'all' ? SUBSECTION_CONFIG[activeView] : null;
 
   return (
-    <nav className="bg-white border-b border-slate-200 sticky top-[101px] sm:top-[105px] z-20">
+    <nav
+      aria-label="Dashboard sections"
+      className="bg-white border-b border-slate-200 shadow-xs"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
           {NAV_TABS.map((tab) => {
@@ -79,6 +82,7 @@ export function NavigationBar() {
                 key={tab.id}
                 type="button"
                 data-active={isActive ? 'true' : 'false'}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => setActiveView(tab.id)}
                 className={`py-3 text-sm whitespace-nowrap flex items-center gap-1.5 border-b-2 transition ${
                   isActive
@@ -104,6 +108,7 @@ export function NavigationBar() {
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() =>
                     setSubSection(
                       activeView,

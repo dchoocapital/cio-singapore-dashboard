@@ -13,7 +13,7 @@ description: Domain standards, quantitative model formulas, executive visual tok
   - `components/` (individual sub-section cards that can render standalone or inside the pillar)
   - `index.tsx` (pillar container assembling its sub-sections)
 - **Sub-Section Granularity:** Users must be able to view (a) the full Executive Board, (b) a single Pillar, or (c) toggle individual sub-sections within a pillar (e.g., Quadrant Chart vs. Sub-Score Bars; Crisis Meter vs. Risk-On Matrix).
-- **SGD Base Investor Lens:** Every foreign fixed income and private credit yield must display both Local Unhedged Yield and **SGD-Hedged Yield** benchmarked in bps against **SG 10Y SGS (2.23%)**.
+- **SGD Base Investor Lens:** Every foreign fixed income and private credit yield must display both Local Unhedged Yield and **SGD-Hedged Yield** benchmarked in bps against **SG 10Y SGS (2.18%)**.
 
 ## 2. Visual & Typography Tokens (Executive Style)
 - **Header:** `bg-slate-950 text-white border-b-2 border-red-600 sticky top-0`
@@ -42,7 +42,7 @@ description: Domain standards, quantitative model formulas, executive visual tok
 - **Engine 2C — Dynamic Sleeve Risk-On / Risk-Off Matrix:** Live 6-sleeve engine combining live Trend/Momentum, live Pillar 1 / Pillar 3 Valuation Percentiles (`Cheap`, `Fair`, `Rich`), and a **rate-shock-aware Systemic Crisis Override Gate** (`Short Dur. / Cash` on Long Govies when `MOVE >= 125`, `Flight-to-Quality` otherwise).
 
 ### Pillar 3 — CIO House View Matrix (`src/pillars/p3-house-view/model.ts`)
-- **Tactical 6–12M Scorecard:** Bottom-up weighted 4-factor score on `[-2, +2]` powered by **31 editable observable asset-level indicators (+3 live-derived companions)** (`src/data/houseViewIndicatorsDec2026.ts`) + live cross-pillar feeds:
+- **Tactical 6–12M Scorecard:** Bottom-up weighted 4-factor score on `[-2, +2]` powered by **32 editable observable asset-level indicators (+4 live-derived companions)** (`src/data/houseViewIndicatorsDec2026.ts`) + live cross-pillar feeds:
   $$\text{Score} = 0.25 M_{\text{Regime}} + 0.30 F_{\text{Carry/EPS}} + 0.25 V_{\text{Valuation}} + 0.20 T_{\text{Momentum}}$$
   - `M_Regime` is derived purely from neutral centers (`50` for Pillar 1 Growth, Inflation/Policy, Liquidity; `25` for Pillar 2A Systemic Stress) with zero hardcoded macro offsets; `F_Carry/EPS` wires live Pillar 4 SGD-hedged pickup / SG curve roll, 60/40 NTM EPS + 3M Rev for US & APxJ equities, and floating-rate `SOFR + 500 bps` pass-through for Senior Direct Lending (`pc-sdl`); `V_Valuation` uses symmetric 100% log-normal OAS for both IG & HY Credit, live-derived US ERP (`100/PE - US10Y`), live-derived SG 10Y Real Yield (`SG 10Y - P1 Core CPI`), and live-derived PC Illiquidity Premium (`DL Spread - HY OAS`); `T_Momentum` standardizes all 4 equity sleeves + PC Loan/BDC on 200D SMA + live Pillar 2B RORO overlay.
   - Map to 5-dot index: `<-1.0 -> 0`, `[-1.0, -0.35) -> 1`, `[-0.35, 0.35] -> 2`, `(0.35, 1.0] -> 3`, `>1.0 -> 4`, with a live **Portfolio Active-Tilt Balance KPI** (`OW dots / UW dots → Net Active Tilt`) in the Pillar 3 header.
@@ -60,10 +60,11 @@ description: Domain standards, quantitative model formulas, executive visual tok
 - **Probability-Weighted Expected Return Tree:** Enforce `p_base + p_upside + p_downside = 100%` (auto-rebalance remaining weights when one slider moves).
 - Compute `E[R_i] = sum(p_s * R_{i,s})` for each asset class and emit a live scenario delta badge into Pillar 3 whenever downside stress changes an asset's expected return sign.
 
-## 4. Baseline Market Data Parity (Dec 5, 2026)
-Seed `src/data/baselineDec2026.ts` with exact values from `legacy/cio_singapore_dashboard.html`:
-- **Anchors:** US 10Y `4.93%`, SG 10Y SGS `2.23%`, AU 10Y ACGB `4.86%`, USD/SGD `1.2957`, AUD/SGD `0.8529`, SOFR `3.93%`, SORA `1.43%`, RBA `4.85%`, S&P 500 `7,344.73 (17.1x)`, SG STI `4,972.75`, VIX `19.74`, US HY OAS `368 bps`, NY Fed Rec `17.8%`, 10Y Real TIPS `2.78%`, Gold `$3,633.82`.
-- **10 Core Assets:** US Equities, Asia ex-Japan Equities, China Equities, Singapore Equities, US Long-Term Gov Rates, SG Long-Term Gov Rates, AU Long-Term Gov Rates, IG Credit (`5.92%`), HY Credit (`8.61%`), Senior Direct Lending (`9.00%`).
+## 4. Baseline Market Data Parity (Dec 11, 2026)
+Seed `src/data/baselineDec2026.ts` and companion `src/data/*Dec2026.ts` snapshots with verified Dec 11, 2026 market closes (post-Dec 10 FOMC +25 bps hike to 4.00–4.25% and Dec 8 RBA hold at 4.85%):
+- **Anchors:** US 10Y `4.88%`, SG 10Y SGS `2.18%`, AU 10Y ACGB `4.69%`, USD/SGD `1.2967`, AUD/SGD `0.8467`, O/N SOFR `3.87%`, 3M SORA `1.43%`, RBA `4.85%`, S&P 500 `7,066.17 (16.6x)`, MSCI APxJ `804.24`, SG STI `4,777.29`, VIX `23.25`, US HY OAS `376 bps`, NY Fed Rec `0.8%`, 10Y Real TIPS `2.78%`, Gold `$3,725.00`, US Core PCE `3.3%`, SG MAS Core CPI `1.5%`, US PMI `53.7`.
+- **10 Core Assets:** US Equities, Asia ex-Japan Equities, China Equities, Singapore Equities, US Long-Term Gov Rates (`4.88%`), SG Long-Term Gov Rates (`2.18%`), AU Long-Term Gov Rates (`4.69%`), IG Credit (`5.94%`, OAS `97 bps`), HY Credit (`8.44%`, OAS `376 bps`), Senior Direct Lending (`9.49%` floating 1Y SOFR+500 bps, ICR `1.78x`).
+- **Automated Refresh Pipeline:** `npm run refresh:all` (or `--dry-run`) synchronizes FRED, Yahoo Finance, MAS Open Data, SingStat, and `scripts/manualMarketInputs.json` across all 5 `src/data/*Dec2026.ts` files with cross-file parity verification enforced by `src/tests/marketDataParity.test.ts`.
 
 ## 5. Verification Gate
 - Every `model.ts` change must pass `npm run test` (Vitest) with zero warnings.

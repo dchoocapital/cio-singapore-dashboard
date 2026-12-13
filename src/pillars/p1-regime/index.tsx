@@ -42,12 +42,23 @@ export function Pillar1Regime({ regime }: Pillar1RegimeProps) {
                 </span>
               )}
             </div>
-            <span
-              data-testid="p1-active-regime-badge"
-              className={`text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 ${REGIME_BADGE_TONE[regime.regimeTone]}`}
-            >
-              {regime.activeRegime}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {regime.isBorderline && (
+                <span
+                  data-testid="p1-borderline-badge"
+                  title="Within ±3 pts of the (50, 50) quadrant threshold — transitional regime"
+                  className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600"
+                >
+                  Borderline
+                </span>
+              )}
+              <span
+                data-testid="p1-active-regime-badge"
+                className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${REGIME_BADGE_TONE[regime.regimeTone]}`}
+              >
+                {regime.activeRegime}
+              </span>
+            </div>
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">
             Tracks where we sit in the Growth vs. Inflation cycle and how macro, earnings, and liquidity momentum have shifted over the past 3 years.

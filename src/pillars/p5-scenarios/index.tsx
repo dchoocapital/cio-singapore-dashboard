@@ -52,7 +52,7 @@ export function Pillar5Scenarios({ scenarioMetrics }: Pillar5ScenariosProps) {
         </div>
 
         <p className="text-xs text-slate-500 leading-relaxed">
-          Stress-tests 12-month expected returns across Base, Upside, and Downside macro paths and logs all CIO stance overrides.
+          Stress-tests 12-month SGD expected returns (live-synced to 04 FX Hedge) across Base, Upside, and Downside macro paths and logs all CIO stance overrides.
         </p>
       </div>
 

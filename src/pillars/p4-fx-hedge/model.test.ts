@@ -47,27 +47,27 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     expect(base.usdSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
     expect(base.audSgdCurve.map((p) => p.tenor)).toEqual(['1M', '3M', '6M', '1Y']);
 
-    // 1M live Dec 2026 OIS (SOFR 4.19%, SORA 1.62%, basis -14 bps) -> effective compounded -2.6674% (-29 pips)
+    // 1M live Dec 11, 2026 OIS (SOFR 4.24%, SORA 1.67%, basis -14 bps) -> effective compounded -2.6673% (-29 pips)
     const usd1m = base.usdSgdCurve[0];
-    expect(usd1m.foreignRatePct).toBeCloseTo(4.19, 4);
-    expect(usd1m.soraPct).toBeCloseTo(1.62, 4);
+    expect(usd1m.foreignRatePct).toBeCloseTo(4.24, 4);
+    expect(usd1m.soraPct).toBeCloseTo(1.67, 4);
     expect(usd1m.basisBps).toBe(-14);
-    expect(usd1m.exactReturnPct).toBeCloseTo(-2.6674, 3);
+    expect(usd1m.exactReturnPct).toBeCloseTo(-2.6673, 3);
     expect(usd1m.forwardPointsPips).toBe(-29);
 
-    // 1Y live Dec 2026 OIS (SOFR 4.51%, SORA 1.77%, basis -13 bps) -> -2.7461% (-356 pips matching FXEmpire)
+    // 1Y live Dec 11, 2026 OIS (SOFR 4.49%, SORA 1.77%, basis -12 bps) -> -2.7180% (-352 pips matching FXEmpire)
     expect(base.usdSgd.tenor).toBe('1Y');
-    expect(base.usdSgd.foreignRatePct).toBeCloseTo(4.51, 4);
+    expect(base.usdSgd.foreignRatePct).toBeCloseTo(4.49, 4);
     expect(base.usdSgd.soraPct).toBeCloseTo(1.77, 4);
-    expect(base.usdSgd.exactReturnPct).toBeCloseTo(-2.7461, 3);
+    expect(base.usdSgd.exactReturnPct).toBeCloseTo(-2.7180, 3);
     expect(base.usdSgd.compoundingDiffBps).toBe(12);
-    expect(base.usdSgd.forwardPointsPips).toBe(-356);
-    expect(base.usdSgd.breakEvenSpot).toBeCloseTo(1.2601, 4);
+    expect(base.usdSgd.forwardPointsPips).toBe(-352);
+    expect(base.usdSgd.breakEvenSpot).toBeCloseTo(1.2615, 4);
 
-    // AUD/SGD 1Y live Dec 2026 OIS (AONIA 4.83%, SORA 1.77%, basis -6 bps) -> -2.9762% (-254 pips)
-    expect(base.audSgd.exactReturnPct).toBeCloseTo(-2.9762, 3);
+    // AUD/SGD 1Y live Dec 11, 2026 OIS (AONIA 4.78%, SORA 1.77%, basis -6 bps) -> -2.9299% (-248 pips)
+    expect(base.audSgd.exactReturnPct).toBeCloseTo(-2.9299, 3);
     expect(base.audSgd.compoundingDiffBps).toBe(14);
-    expect(base.audSgd.forwardPointsPips).toBe(-254);
+    expect(base.audSgd.forwardPointsPips).toBe(-248);
 
     // Direct per-tenor isolation: overriding ONLY sofr-1y alters 1Y while leaving 1M, 3M, 6M untouched
     const edited1y = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
@@ -88,30 +88,30 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     const hAud = state.audSgd.exactReturnPct;
 
     // SGD base benchmark has zero FX drag
-    const sg = computeAssetHedgedYield(2.23, 'SGD', state)!;
+    const sg = computeAssetHedgedYield(BASELINE_ANCHORS.sg10y, 'SGD', state)!;
     expect(sg.hedgeReturnPct).toBe(0);
-    expect(sg.hedgedYieldPct).toBe(2.23);
+    expect(sg.hedgedYieldPct).toBe(BASELINE_ANCHORS.sg10y);
     expect(sg.pickupVsSg10yBps).toBe(0);
 
-    // US IG Credit (5.92%): multiplicative is ~16 bps lower than naive additive at -2.75% hedge cost
-    const ig = computeAssetHedgedYield(5.92, 'USD', state)!;
-    const expectedIg = ((1 + 0.0592) * (1 + hUsd / 100) - 1) * 100;
-    const additiveIg = 5.92 + hUsd;
+    // US IG Credit (5.94%): multiplicative is ~16 bps lower than naive additive at -2.72% hedge cost
+    const ig = computeAssetHedgedYield(5.94, 'USD', state)!;
+    const expectedIg = ((1 + 0.0594) * (1 + hUsd / 100) - 1) * 100;
+    const additiveIg = 5.94 + hUsd;
     expect(ig.hedgedYieldPct).toBeCloseTo(expectedIg, 5);
     expect(additiveIg - ig.hedgedYieldPct).toBeCloseTo(0.16, 2);
     expect(ig.beatsSg10y).toBe(true);
     expect(ig.pickupVsSg10yBps).toBeGreaterThan(70);
 
-    // Senior Direct Lending (8.93%): multiplicative is ~25 bps lower than naive additive at -2.75% hedge cost
-    const sdl = computeAssetHedgedYield(8.93, 'USD', state)!;
-    const expectedSdl = ((1 + 0.0893) * (1 + hUsd / 100) - 1) * 100;
-    const additiveSdl = 8.93 + hUsd;
+    // Senior Direct Lending (9.49%): multiplicative is ~26 bps lower than naive additive at -2.72% hedge cost
+    const sdl = computeAssetHedgedYield(9.49, 'USD', state)!;
+    const expectedSdl = ((1 + 0.0949) * (1 + hUsd / 100) - 1) * 100;
+    const additiveSdl = 9.49 + hUsd;
     expect(sdl.hedgedYieldPct).toBeCloseTo(expectedSdl, 5);
-    expect(additiveSdl - sdl.hedgedYieldPct).toBeCloseTo(0.25, 2);
+    expect(additiveSdl - sdl.hedgedYieldPct).toBeCloseTo(0.26, 2);
 
-    // AU 10Y ACGB (4.86%): exact multiplicative (~1.74%) remains well below SG 10Y SGS (2.23%)
-    const au = computeAssetHedgedYield(4.86, 'AUD', state)!;
-    const expectedAu = ((1 + 0.0486) * (1 + hAud / 100) - 1) * 100;
+    // AU 10Y ACGB (4.69%): exact multiplicative (~1.62%) remains well below SG 10Y SGS (2.18%)
+    const au = computeAssetHedgedYield(4.69, 'AUD', state)!;
+    const expectedAu = ((1 + 0.0469) * (1 + hAud / 100) - 1) * 100;
     expect(au.hedgedYieldPct).toBeCloseTo(expectedAu, 5);
     expect(au.beatsSg10y).toBe(false);
     expect(au.pickupVsSg10yBps).toBeLessThan(-40);
@@ -119,28 +119,28 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
 
   it('wires zero-drift 4B OIS into spotSofrPct/activeFloatingSofrPct (floating PC) and worst curve basis into activeUsdBasisDeltaBps', () => {
     const base = computeFxHedgeState(DEFAULT_FX);
-    expect(base.spotSofrPct).toBeCloseTo(4.19, 4);
-    expect(base.spotSoraPct).toBeCloseTo(1.62, 4);
-    expect(base.activeFloatingSofrPct).toBeCloseTo(4.51, 4);
+    expect(base.spotSofrPct).toBeCloseTo(4.24, 4);
+    expect(base.spotSoraPct).toBeCloseTo(1.67, 4);
+    expect(base.activeFloatingSofrPct).toBeCloseTo(4.49, 4);
     expect(base.activeUsdBasisDeltaBps).toBe(0);
 
-    // Editing 4B 1Y SOFR (+50 bps vs 4.51 -> 5.01) & 1M SOFR/SORA updates tenor-matched floating pc-sdl & worst basis delta
+    // Editing 4B 1Y SOFR (+50 bps vs 4.49 -> 4.99) & 1M SOFR/SORA updates tenor-matched floating pc-sdl & worst basis delta
     const shifted = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y', {
-      'sofr-1m': 3.69,
-      'sora-1m': 1.34,
-      'sofr-1y': 5.01,
-      'usd-basis-1y': -73, // -60 bps wider than -13 baseline
+      'sofr-1m': 3.74,
+      'sora-1m': 1.39,
+      'sofr-1y': 4.99,
+      'usd-basis-1y': -72, // -60 bps wider than -12 baseline
     });
-    expect(shifted.spotSofrPct).toBeCloseTo(3.69, 4);
-    expect(shifted.spotSoraPct).toBeCloseTo(1.34, 4);
-    expect(shifted.activeFloatingSofrPct).toBeCloseTo(5.01, 4);
+    expect(shifted.spotSofrPct).toBeCloseTo(3.74, 4);
+    expect(shifted.spotSoraPct).toBeCloseTo(1.39, 4);
+    expect(shifted.activeFloatingSofrPct).toBeCloseTo(4.99, 4);
     expect(shifted.activeUsdBasisDeltaBps).toBe(-60);
 
     const rows = buildHedgedYieldRows(BASELINE_ASSETS, shifted);
     const sdlRow = rows.find((r) => r.assetId === 'pc-sdl')!;
-    expect(sdlRow.localYieldPct).toBeCloseTo(10.01, 2); // Tenor-matched 1Y SOFR 5.01% + 500 bps spread
+    expect(sdlRow.localYieldPct).toBeCloseTo(9.99, 2); // Tenor-matched 1Y SOFR 4.99% + 500 bps spread
 
-    // Fixed mode locks pc-sdl local yield to baseline 9.51% regardless of SOFR shocks
+    // Fixed mode locks pc-sdl local yield to baseline 9.49% regardless of SOFR shocks
     const fixedState = computeFxHedgeState(
       DEFAULT_FX,
       BASELINE_ANCHORS.sg10y,
@@ -151,18 +151,18 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     const fixedSdl = buildHedgedYieldRows(BASELINE_ASSETS, fixedState).find(
       (r) => r.assetId === 'pc-sdl'
     )!;
-    expect(fixedSdl.localYieldPct).toBeCloseTo(9.51, 2);
+    expect(fixedSdl.localYieldPct).toBeCloseTo(9.49, 2);
 
-    // Quick curve shock builders produce exact expected per-tenor overrides off live Dec 2026 curve
+    // Quick curve shock builders produce exact expected per-tenor overrides off live Dec 11, 2026 curve
     const fedCut = buildQuickCurveShockOverrides('fed-cut-50');
-    expect(fedCut['sofr-1m']).toBeCloseTo(3.69, 2);
-    expect(fedCut['sofr-1y']).toBeCloseTo(4.01, 2);
-    expect(fedCut['sora-1m']).toBeCloseTo(1.34, 2);
+    expect(fedCut['sofr-1m']).toBeCloseTo(3.74, 2);
+    expect(fedCut['sofr-1y']).toBeCloseTo(3.99, 2);
+    expect(fedCut['sora-1m']).toBeCloseTo(1.39, 2);
     expect(fedCut['sora-1y']).toBeCloseTo(1.49, 2);
 
     const squeeze = buildQuickCurveShockOverrides('usd-squeeze-60');
     expect(squeeze['usd-basis-1m']).toBe(-74);
-    expect(squeeze['usd-basis-1y']).toBe(-73);
+    expect(squeeze['usd-basis-1y']).toBe(-72);
   });
 
   it('eliminates flat-curve execution bias (Tenor Neutral on flat curve) and models MAS S$NEER dynamic equity hedge ratio', () => {
@@ -267,8 +267,8 @@ describe('Pillar 4 — Direct (1M, 3M, 6M, 1Y) Exact OIS CIP & 12-Month Trend Mo
     const state3m = computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '3M');
 
     expect(state3m.activeTenor).toBe('3M');
-    expect(state3m.usdSgd.exactReturnPct).toBeCloseTo(-2.6157, 3);
-    expect(state3m.usdSgd.forwardPointsPips).toBe(-86);
+    expect(state3m.usdSgd.exactReturnPct).toBeCloseTo(-2.6445, 3);
+    expect(state3m.usdSgd.forwardPointsPips).toBe(-87);
 
     // On upward-sloping live SOFR OIS, 3M drag (-2.64%) is lighter than 1Y (-2.75%), so 3M IG hedged yield > 1Y
     const ig1y = computeAssetHedgedYield(5.92, 'USD', state1y)!;

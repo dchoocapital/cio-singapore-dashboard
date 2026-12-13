@@ -64,8 +64,8 @@ export interface HistoricalRegimeAnchor {
  *
  * Calibrated so:
  * - Growth PMIs center on the literal 50.0 expansion/contraction threshold (with CFNAI at 0.00).
- * - Inflation blends 55% Level (vs Fed 2.0% / MAS 1.8% norms) + 45% 12M Impulse (ΔYoY vs 0.0 pp),
- *   capturing both absolute strain and disinflation/re-acceleration regime transitions.
+ * - Inflation blends 75% Level (vs Fed 2.0% / MAS 1.8% norms) + 25% 12M Impulse (ΔYoY vs 0.0 pp),
+ *   preventing transient base-effect disinflation from masking sticky high inflation levels.
  * - Standalone China macro is excluded (China equity fundamentals remain isolated in Pillar 3).
  */
 export const REGIME_INDICATORS: MacroIndicatorDef[] = [
@@ -102,7 +102,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'pts',
     decimals: 1,
     scale: 'linear',
-    currentValue: 52.2,
+    currentValue: 53.7,
     threeYearAgoValue: 50.9,
     mean10Y: 50.0,
     std10Y: 3.5,
@@ -126,7 +126,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     decimals: 2,
     signed: true,
     scale: 'linear',
-    currentValue: -0.02,
+    currentValue: -0.06,
     threeYearAgoValue: -0.08,
     mean10Y: 0.0,
     std10Y: 0.45,
@@ -149,7 +149,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'pts',
     decimals: 1,
     scale: 'linear',
-    currentValue: 50.4,
+    currentValue: 51.5,
     threeYearAgoValue: 50.5,
     mean10Y: 50.0,
     std10Y: 1.2,
@@ -164,7 +164,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     asOf: 'Nov 2026',
   },
 
-  // ── B. Inflation & Policy Pressure (55% Level + 45% Impulse; 100 - Score drives Y-Axis) ──
+  // ── B. Inflation & Policy Pressure (75% Level + 25% Impulse; 100 - Score drives Y-Axis) ──
   {
     id: 'us-core-pce',
     subScoreId: 'inflationPolicy',
@@ -174,19 +174,19 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     scale: 'linear',
-    currentValue: 3.2,
+    currentValue: 3.3,
     threeYearAgoValue: 2.9,
     mean10Y: 2.0,
     std10Y: 1.0,
     anchorBasis: 'Fed 2.0% Mandate',
     polarity: -1,
-    weight: 0.25,
+    weight: 0.35,
     min: 0.5,
     max: 6.5,
     step: 0.1,
     source: 'BEA / FRED',
     seriesCode: 'FRED:PCEPILFE',
-    asOf: 'Q4 2026',
+    asOf: 'Oct 2026',
   },
   {
     id: 'us-infl-impulse',
@@ -201,16 +201,16 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     currentValue: 1.0,
     threeYearAgoValue: -3.1,
     mean10Y: 0.0,
-    std10Y: 0.9,
+    std10Y: 1.5,
     anchorBasis: 'Disinfl. < 0 < Re-Accel',
     polarity: -1,
-    weight: 0.45,
+    weight: 0.25,
     min: -4.5,
     max: 6.0,
     step: 0.1,
     source: 'BLS / FRED',
     seriesCode: 'FRED:CPIAUCSL_DYOY',
-    asOf: 'Sep 2026',
+    asOf: 'Nov 2026',
   },
   {
     id: 'us-5y5y',
@@ -221,19 +221,19 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: '%',
     decimals: 2,
     scale: 'linear',
-    currentValue: 2.33,
+    currentValue: 2.12,
     threeYearAgoValue: 2.24,
     mean10Y: 2.25,
     std10Y: 0.25,
     anchorBasis: '2.0% PCE Equiv. Anchor',
     polarity: -1,
-    weight: 0.15,
+    weight: 0.2,
     min: 1.4,
     max: 3.5,
     step: 0.02,
     source: 'FRED',
     seriesCode: 'FRED:T5YIFR',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'sg-core-cpi',
@@ -244,13 +244,13 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     scale: 'linear',
-    currentValue: 1.9,
+    currentValue: 1.5,
     threeYearAgoValue: 3.3,
     mean10Y: 1.8,
     std10Y: 0.9,
     anchorBasis: 'MAS Structural Norm',
     polarity: -1,
-    weight: 0.15,
+    weight: 0.2,
     min: -1.0,
     max: 6.0,
     step: 0.1,
@@ -270,7 +270,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 15.8,
+    currentValue: 16.8,
     threeYearAgoValue: 10.6,
     mean10Y: 9.5,
     std10Y: 5.5,
@@ -282,7 +282,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.2,
     source: 'FactSet / IBES',
     seriesCode: 'IBES_SPX_NTM_EPS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'sp500-eps-rev',
@@ -294,7 +294,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 4.8,
+    currentValue: 4.2,
     threeYearAgoValue: -1.8,
     mean10Y: 0.5,
     std10Y: 5.5,
@@ -306,7 +306,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.2,
     source: 'FactSet / IBES',
     seriesCode: 'IBES_SPX_REV3M',
-    asOf: 'Nov 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'sp500-op-margin',
@@ -341,7 +341,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     decimals: 1,
     signed: true,
     scale: 'linear',
-    currentValue: 0.3,
+    currentValue: -0.4,
     threeYearAgoValue: -4.5,
     mean10Y: 0.5,
     std10Y: 9.0,
@@ -353,7 +353,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.5,
     source: 'MSCI / LSEG IBES',
     seriesCode: 'IBES_APXJ_REV3M',
-    asOf: 'Nov 2026',
+    asOf: 'Dec 11, 2026',
   },
 
   // ── D. Liquidity & Financial Conditions (Global + SGD Funding) ──
@@ -378,7 +378,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.05,
     source: 'FRED',
     seriesCode: 'FRED:DFII10',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'broad-usd',
@@ -389,7 +389,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'idx',
     decimals: 1,
     scale: 'linear',
-    currentValue: 124.5,
+    currentValue: 124.6,
     threeYearAgoValue: 119.8,
     mean10Y: 115.0,
     std10Y: 7.0,
@@ -401,7 +401,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.5,
     source: 'Federal Reserve / FRED',
     seriesCode: 'FRED:DTWEXBGS',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'us-hy-oas',
@@ -412,7 +412,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 368,
+    currentValue: 376,
     threeYearAgoValue: 334,
     mean10Y: 420,
     std10Y: 0.35,
@@ -424,7 +424,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
   {
     id: 'sg-sora',
@@ -447,7 +447,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.05,
     source: 'MAS Open Data',
     seriesCode: 'MAS:SORA_3M',
-    asOf: 'Dec 5, 2026',
+    asOf: 'Dec 11, 2026',
   },
 ];
 
@@ -456,9 +456,9 @@ export const DEFAULT_REGIME_INDICATOR_VALUES: Record<string, number> =
 
 /**
  * Curated 3-Year Historical Macro Snapshots (3Y Ago -> 2Y Ago -> 1Y Ago -> 6M Ago).
- * Aligned with the verified 2020-2026 clockwise macro loop:
- *   Dec '23 Goldilocks (Immaculate Disinflation) -> Dec '24 Goldilocks (Services Expansion) ->
- *   Dec '25 Goldilocks (Benign Equilibrium) -> Jun '26 Reflation -> Late '26 Reflation-Strain / Stagflation-Lite.
+ * Tracks the 2023-2026 disinflation-to-reflation trajectory using observed level + impulse data:
+ *   Dec '23 Disinflationary Reflation -> Dec '24 Services Expansion ->
+ *   Dec '25 Borderline Equilibrium -> Jun '26 Reflation -> Late '26 Reflation-Strain / Stagflation-Lite.
  */
 export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
   {
@@ -467,7 +467,7 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '3Y Ago',
     dateLabel: 'Dec 2023',
     narrative:
-      'Goldilocks / Immaculate Disinflation: Global PMI back in expansion (51.0) while US CPI plunged -3.1 pp YoY (6.5% → 3.4%), triggering the Fed pivot rally.',
+      'Disinflationary Late-Cycle: Global PMI back in expansion (51.0) with sharp -3.1 pp YoY disinflation, though Core PCE (2.9%) & SG Core CPI (3.3%) remained above mandate.',
     values: {
       'global-pmi': 51.0,
       'us-pmi': 50.9,
@@ -493,7 +493,7 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '2Y Ago',
     dateLabel: 'Dec 2024',
     narrative:
-      'Goldilocks / Services-Led Expansion: Global PMI firmed to 52.6 on US services & Asian export front-loading while US CPI cooled further to 2.9% (-0.5 pp YoY).',
+      'Services-Led Expansion: Global PMI firmed to 52.6 on US services & Asian export front-loading while sticky US Core PCE (2.8%) kept inflation mildly above target.',
     values: {
       'global-pmi': 52.6,
       'us-pmi': 55.4,
@@ -519,7 +519,7 @@ export const REGIME_HISTORICAL_SNAPSHOTS: HistoricalRegimeSnapshot[] = [
     shortLabel: '1Y Ago',
     dateLabel: 'Dec 2025',
     narrative:
-      'Goldilocks / Benign Equilibrium: Global PMI held steady at 52.0 (+3.5% global GDP) as US headline/core CPI converged to 2.7% / 2.6% (-0.2 pp YoY).',
+      'Benign Equilibrium (Borderline Goldilocks): Global PMI held steady at 52.0 (+3.5% global GDP) as US Core PCE (2.4%) & SG Core CPI (1.5%) converged near central-bank norms.',
     values: {
       'global-pmi': 52.0,
       'us-pmi': 53.0,

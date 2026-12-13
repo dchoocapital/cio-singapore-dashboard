@@ -46,12 +46,21 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
   const resetHouseViewIndicators = useCioStore((s) => s.resetHouseViewIndicators);
 
   const overrideCount = rows.filter((r) => r.isOverridden).length;
+  const pinnedCount = rows.filter((r) => r.isPinned && !r.isOverridden).length;
   const signFlipCount = rows.filter((r) => r.scenarioMetric?.signFlipped).length;
   const totalIndicatorOverrides = rows.reduce(
     (sum, r) => sum + r.indicatorOverrideCount,
     0
   );
   const activeTilt = computeActiveTiltSummary(rows);
+  const cleanUsdHedge =
+    Math.abs(fxState.usdSgd.exactReturnPct) < 0.005
+      ? 0
+      : fxState.usdSgd.exactReturnPct;
+  const cleanAudHedge =
+    Math.abs(fxState.audSgd.exactReturnPct) < 0.005
+      ? 0
+      : fxState.audSgd.exactReturnPct;
 
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -84,6 +93,11 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
               {overrideCount > 0 && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 tabular-nums">
                   {overrideCount} CIO Override{overrideCount > 1 ? 's' : ''}
+                </span>
+              )}
+              {pinnedCount > 0 && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                  {pinnedCount} Pinned
                 </span>
               )}
               {signFlipCount > 0 && (
@@ -141,10 +155,10 @@ export function Pillar3HouseView({ rows, fxState }: Pillar3HouseViewProps) {
                 className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-semibold"
               >
                 FX Hedge ({fxState.activeTenor}): USD{' '}
-                {fxState.usdSgd.exactReturnPct >= 0 ? '+' : ''}
-                {fxState.usdSgd.exactReturnPct.toFixed(2)}% | AUD{' '}
-                {fxState.audSgd.exactReturnPct >= 0 ? '+' : ''}
-                {fxState.audSgd.exactReturnPct.toFixed(2)}%
+                {cleanUsdHedge >= 0 ? '+' : ''}
+                {cleanUsdHedge.toFixed(2)}% | AUD{' '}
+                {cleanAudHedge >= 0 ? '+' : ''}
+                {cleanAudHedge.toFixed(2)}%
               </span>
             </div>
 

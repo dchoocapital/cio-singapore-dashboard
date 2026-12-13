@@ -17,6 +17,28 @@ interface HouseViewTableProps {
   rows: HouseViewComputedRow[];
 }
 
+function normalizeZero(val: number, eps = 0.005): number {
+  return Math.abs(val) < eps ? 0 : val;
+}
+
+function formatSignedPct(val: number): string {
+  const clean = normalizeZero(val);
+  return `${clean >= 0 ? '+' : ''}${clean.toFixed(2)}%`;
+}
+
+function formatFxBreakEvenTooltip(
+  ccy: string,
+  activeTenor: string,
+  fxBreakEvenDeprecPct: number
+): string {
+  const cleanBe = normalizeZero(fxBreakEvenDeprecPct);
+  const beNote =
+    cleanBe >= 0
+      ? `FX B/E: ${ccy} must weaken >${cleanBe.toFixed(2)}% p.a. vs SGD for hedge to pay`
+      : `Positive FX carry: +${Math.abs(cleanBe).toFixed(2)}% p.a. tailwind to SGD`;
+  return `Exact multiplicative ${activeTenor} CIP hedge • ${beNote} • 10Y Roll-Risk Note: ${activeTenor} forward locks carry only over ${activeTenor}; hedging multi-year duration via rolling forwards carries short-rate & CCS basis roll risk.`;
+}
+
 function AutoGrowDriverTextarea({
   ariaLabel,
   value,
@@ -62,6 +84,7 @@ function AutoGrowDriverTextarea({
 
 export function HouseViewTable({ rows }: HouseViewTableProps) {
   const sleeveFilter = useCioStore((s) => s.sleeveFilter);
+  const scenarios = useCioStore((s) => s.scenarios);
   const selectedAssetId = useCioStore((s) => s.selectedAssetId);
   const setSelectedAssetId = useCioStore((s) => s.setSelectedAssetId);
   const setAssetTactical = useCioStore((s) => s.setAssetTactical);
@@ -86,7 +109,12 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
             <th className="py-3 px-2 text-center">MoM</th>
             <th className="py-3 px-2.5">3–5Y Strat.</th>
             <th className="py-3 px-3">Key Metric / SGD-Hedged</th>
-            <th className="py-3 px-2.5 text-right">12M E[R]</th>
+            <th
+              className="py-3 px-2.5 text-right"
+              title="Scenario-weighted 12M expected total return in SGD terms (100% SGD-hedged for FI & Private Credit)"
+            >
+              12M E[R] (SGD)
+            </th>
             <th className="py-3 px-3 min-w-[300px] lg:min-w-[350px]">
               CIO Driver &amp; Risk Trigger (Editable)
             </th>
@@ -121,6 +149,8 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                   <td className="py-3 px-4">
                     <button
                       type="button"
+                      aria-expanded={isSelected}
+                      aria-label={`Inspect 4-factor quantitative breakdown for ${asset.name}`}
                       onClick={() =>
                         setSelectedAssetId(isSelected ? null : asset.id)
                       }
@@ -138,12 +168,14 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                             {asset.name}
                           </span>
                           {row.hasIndicatorOverrides && (
-                            <span className="text-[9.5px] font-semibold px-1.5 py-0.25 rounded bg-red-50 text-red-700 border border-red-200">
+                            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
                               What-If ({row.indicatorOverrideCount})
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500">{asset.sub}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {row.dynamicSubLabel}
+                        </div>
                       </div>
                     </button>
                   </td>
@@ -195,6 +227,7 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                             <span>CIO Override</span>
                             <button
                               type="button"
+                              aria-label={`Revert ${asset.name} to Model Baseline (${STANCE_LABELS[row.modelStance]})`}
                               title={`Revert to Model Baseline (${STANCE_LABELS[row.modelStance]})`}
                               onClick={() => resetAssetToModel(asset.id)}
                               className="hover:text-red-900"
@@ -202,16 +235,39 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                               <RotateCcw className="w-2.5 h-2.5" />
                             </button>
                           </span>
+                        ) : row.isPinned ? (
+                          <span
+                            data-testid={`pinned-badge-${asset.id}`}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200"
+                          >
+                            <span>Pinned</span>
+                            <button
+                              type="button"
+                              aria-label={`Unpin ${asset.name} manual stance override`}
+                              title="Unpin manual override so stance tracks quantitative model"
+                              onClick={() => resetAssetToModel(asset.id)}
+                              className="inline-flex items-center gap-0.5 underline hover:text-amber-950"
+                            >
+                              <span>Unpin</span>
+                              <RotateCcw className="w-2.5 h-2.5" />
+                            </button>
+                          </span>
                         ) : (
                           <span className="text-[10px] text-slate-400 font-medium">
-                            Model ({row.compositeScore >= 0 ? '+' : ''}
-                            {row.compositeScore.toFixed(2)})
+                            Model (
+                            {normalizeZero(row.compositeScore) >= 0 ? '+' : ''}
+                            {normalizeZero(row.compositeScore).toFixed(2)})
                           </span>
                         )}
                       </div>
                       {row.isOverridden && (
                         <div className="text-[10px] text-slate-500 tabular-nums">
                           Model Baseline: <strong>{STANCE_LABELS[row.modelStance]}</strong>
+                        </div>
+                      )}
+                      {row.isPinned && !row.isOverridden && (
+                        <div className="text-[10px] text-amber-700 tabular-nums">
+                          Pinned (matches model)
                         </div>
                       )}
                     </div>
@@ -267,7 +323,11 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                           data-testid={`hedged-yield-${asset.id}`}
                           title={
                             asset.ccy !== 'SGD'
-                              ? `Exact multiplicative ${row.hedgedYield.activeTenor} CIP hedge • FX B/E: -${row.hedgedYield.fxBreakEvenDeprecPct.toFixed(2)}% p.a.`
+                              ? formatFxBreakEvenTooltip(
+                                  asset.ccy,
+                                  row.hedgedYield.activeTenor,
+                                  row.hedgedYield.fxBreakEvenDeprecPct
+                                )
                               : 'SGD base benchmark (zero FX drag)'
                           }
                           className={`text-[11px] font-semibold ${
@@ -276,7 +336,7 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                               : 'text-rose-700'
                           }`}
                         >
-                          {row.hedgedYield.hedgedYieldPct.toFixed(2)}% SGD-h{' '}
+                          {normalizeZero(row.hedgedYield.hedgedYieldPct).toFixed(2)}% SGD-h{' '}
                           {asset.ccy !== 'SGD'
                             ? `(${row.hedgedYield.activeTenor} • ${
                                 row.hedgedYield.pickupVsSg10yBps >= 0 ? '+' : ''
@@ -299,19 +359,31 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                   </td>
 
                   {/* 12M Scenario-Weighted Expected Return */}
-                  <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
+                  <td
+                    className="py-3 px-3 text-right whitespace-nowrap tabular-nums"
+                    title={
+                      row.scenarioMetric
+                        ? `${row.scenarioMetric.currencyBasis}${
+                            Math.abs(row.scenarioMetric.fxAdjustmentPct) >= 0.005
+                              ? ` • Live FX Adj: ${formatSignedPct(
+                                  row.scenarioMetric.fxAdjustmentPct
+                                )}`
+                              : ''
+                          }`
+                        : undefined
+                    }
+                  >
                     {row.scenarioMetric && (
                       <div className="flex flex-col items-end gap-0.5">
                         <span
                           data-testid={`expected-return-${asset.id}`}
                           className={`font-bold ${
-                            row.scenarioMetric.expectedReturnPct >= 0
+                            normalizeZero(row.scenarioMetric.expectedReturnPct) >= 0
                               ? 'text-emerald-700'
                               : 'text-rose-700'
                           }`}
                         >
-                          {row.scenarioMetric.expectedReturnPct >= 0 ? '+' : ''}
-                          {row.scenarioMetric.expectedReturnPct.toFixed(2)}%
+                          {formatSignedPct(row.scenarioMetric.expectedReturnPct)}
                         </span>
                         {row.scenarioMetric.signFlipped ? (
                           <span
@@ -321,13 +393,14 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                             <AlertTriangle className="w-2.5 h-2.5" />
                             <span>Sign Flip</span>
                           </span>
-                        ) : row.scenarioMetric.deltaVsBaselinePct !== 0 ? (
+                        ) : Math.abs(row.scenarioMetric.deltaVsBaselinePct) >= 0.005 ? (
                           <span className="text-[10px] text-slate-500">
-                            {row.scenarioMetric.deltaVsBaselinePct > 0 ? '+' : ''}
-                            {row.scenarioMetric.deltaVsBaselinePct.toFixed(2)}% vs base
+                            {formatSignedPct(row.scenarioMetric.deltaVsBaselinePct)} vs base
                           </span>
                         ) : (
-                          <span className="text-[10px] text-slate-400">55/20/25</span>
+                          <span className="text-[10px] text-slate-400">
+                            {scenarios.base}/{scenarios.upside}/{scenarios.downside}
+                          </span>
                         )}
                       </div>
                     )}
@@ -343,6 +416,8 @@ export function HouseViewTable({ rows }: HouseViewTableProps) {
                       />
                       <button
                         type="button"
+                        aria-expanded={isSelected}
+                        aria-label={`Toggle 4-factor scorecard for ${asset.name}`}
                         onClick={() =>
                           setSelectedAssetId(isSelected ? null : asset.id)
                         }

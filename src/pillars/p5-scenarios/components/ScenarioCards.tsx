@@ -1,4 +1,4 @@
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw, TrendingUp } from 'lucide-react';
 import { SCENARIO_DEFINITIONS } from '../../../data/baselineDec2026';
 import { useCioStore } from '../../../store/cioStore';
 import type { AssetScenarioMetric, ScenarioKey } from '../model';
@@ -41,6 +41,12 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
 
   const totalProb = scenarios.base + scenarios.upside + scenarios.downside;
   const signFlips = Object.values(scenarioMetrics).filter((m) => m.signFlipped);
+  const negFlips = signFlips.filter(
+    (m) => m.signFlipDirection === 'positive-to-negative'
+  );
+  const posFlips = signFlips.filter(
+    (m) => m.signFlipDirection === 'negative-to-positive'
+  );
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
@@ -73,11 +79,43 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
       </div>
 
       {signFlips.length > 0 && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
-          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+        <div
+          data-testid="scenario-sign-flip-banner"
+          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs ${
+            negFlips.length > 0 && posFlips.length === 0
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : posFlips.length > 0 && negFlips.length === 0
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          {posFlips.length > 0 && negFlips.length === 0 ? (
+            <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 ${
+                negFlips.length > 0 && posFlips.length === 0
+                  ? 'text-rose-600'
+                  : 'text-amber-600'
+              }`}
+            />
+          )}
           <span>
-            <strong>Downside Stress Alert:</strong> {signFlips.length} asset
-            {signFlips.length > 1 ? 's' : ''} flipped 12M expected return sign in 03 House View.
+            {negFlips.length > 0 && posFlips.length === 0 ? (
+              <>
+                <strong>Downside Stress Alert:</strong> {negFlips.length} asset
+                {negFlips.length > 1 ? 's' : ''} flipped from positive to negative 12M expected return in 03 House View.
+              </>
+            ) : posFlips.length > 0 && negFlips.length === 0 ? (
+              <>
+                <strong>Upside Reversal Alert:</strong> {posFlips.length} asset
+                {posFlips.length > 1 ? 's' : ''} flipped from negative to positive 12M expected return in 03 House View.
+              </>
+            ) : (
+              <>
+                <strong>Expected Return Sign Flip Alert:</strong> {negFlips.length} turned negative and {posFlips.length} turned positive in 03 House View.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -116,7 +154,7 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
                     aria-label={`${sc.label} probability`}
                     min={0}
                     max={100}
-                    step={5}
+                    step={1}
                     value={prob}
                     onChange={(e) =>
                       setScenarioProb(sc.id, parseInt(e.target.value, 10))
@@ -139,6 +177,11 @@ export function ScenarioCards({ scenarioMetrics }: ScenarioCardsProps) {
           );
         })}
       </div>
+
+      <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100 leading-relaxed">
+        <span className="font-semibold text-slate-700">Currency Basis:</span>{' '}
+        FI &amp; Private Credit: 100% SGD-hedged, live-synced to 04 FX Hedge; Foreign Equities: local + dynamic MAS S$NEER FX hedge policy.
+      </p>
     </div>
   );
 }

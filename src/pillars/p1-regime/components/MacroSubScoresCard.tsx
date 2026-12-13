@@ -6,6 +6,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
+import { formatShortAsOf } from '../../../data/baselineDec2026';
 import type { RegimeSubScoreId } from '../../../data/regimeIndicatorsDec2026';
 import { IndicatorControlRow } from '../../../shared/IndicatorControlRow';
 import { IndicatorImportDrawer } from '../../../shared/IndicatorImportDrawer';
@@ -264,11 +265,13 @@ export function MacroSubScoresCard({ regime }: MacroSubScoresCardProps) {
                         name={ind.def.name}
                         metaLabel={`(${Math.round(ind.def.weight * 100)}% wt • ${
                           ind.def.polarity === 1 ? '+dir' : '−inv'
-                        }${ind.def.scale === 'log' ? ' • log' : ''})`}
+                        }${ind.def.scale === 'log' ? ' • log' : ''}${
+                          ind.guardReason ? ' • guarded' : ''
+                        })`}
                         zBadgeText={`z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`}
                         zBadgeToneClassName={zTone}
                         isOverridden={ind.isOverridden}
-                        resetTitle="Reset indicator to Dec 5 baseline"
+                        resetTitle={`Reset indicator to ${formatShortAsOf()} baseline`}
                         onReset={() => resetRegimeIndicator(ind.def.id)}
                         value={ind.value}
                         min={ind.def.min}

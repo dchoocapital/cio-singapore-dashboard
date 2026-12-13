@@ -83,7 +83,7 @@ export function RoroAppetiteCard({ roro }: RoroAppetiteCardProps) {
           <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-slate-700/60 -translate-x-1/2" />
           <div
             className="w-4 h-4 rounded-full bg-slate-900 border-2 border-white shadow absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-150 z-20"
-            style={{ left: `${roro.score}%` }}
+            style={{ left: `clamp(8px, ${roro.score}%, calc(100% - 8px))` }}
           />
         </div>
         <div className="flex justify-between text-[9.5px] text-slate-400 tabular-nums">
@@ -133,7 +133,9 @@ export function RoroAppetiteCard({ roro }: RoroAppetiteCardProps) {
         <div
           data-testid="p2-gold-decoupling"
           className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border ${
-            roro.goldDecoupling.active
+            roro.goldDecoupling.tone === 'rose'
+              ? 'bg-rose-50 text-rose-900 border-rose-200'
+              : roro.goldDecoupling.tone === 'amber'
               ? 'bg-amber-50 text-amber-900 border-amber-200'
               : 'bg-white text-slate-600 border-slate-200'
           }`}
@@ -170,7 +172,11 @@ export function RoroAppetiteCard({ roro }: RoroAppetiteCardProps) {
           {[...roro.indicators, roro.goldMonitor].map((ind) => {
             const isMonitor = ind.def.engine === 'monitor';
             const badgeStyle = isMonitor
-              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              ? ind.tone === 'rose'
+                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                : ind.tone === 'amber'
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
               : Z_BADGE[ind.tone as RoroTone];
 
             return (

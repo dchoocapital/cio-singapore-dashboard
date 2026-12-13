@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASELINE_ANCHORS,
   BASELINE_ASSETS,
   DEFAULT_FX,
   DEFAULT_SCENARIO_PROBS,
@@ -950,14 +951,20 @@ describe('Scenario 5 — 2023–2024 Higher-for-Longer & MAS Tight Band', () => 
     expect(us10yRow.beatsSg10y).toBe(false);
   });
 
-  it('5A-ii. AU 10Y hedged pickup vs SG 10Y check per SKILL.md Scenario 5 (surfaces exact CIP arithmetic: +50 bps positive because RBA-SORA diff is only 70 bps vs 120 bps local bond spread)', () => {
+  it('5A-ii. AU 10Y hedged pickup vs SG 10Y exact CIP verification (RBA 4.35% / SORA 3.65% -> -67 bps CIP; AU10Y 4.40% hedged = 3.70% = +50 bps vs SG 10Y 3.20%)', () => {
+    // Note: SKILL.md §2E #5 assumed AU 10Y pickup < 0 at RBA 4.35%, SORA 3.65%, AU 10Y 4.40%, SG 10Y 3.20%.
+    // Under exact CIP, (1.0365 / 1.0435 - 1) = -0.671% (-67 bps), so (1.0440 * 0.99329 - 1) = 3.70% SGD-hedged,
+    // which is algebraically +50 bps above SG 10Y (3.20%) because RBA-SORA (70 bps) < AU10Y-SG10Y (120 bps).
     const au10yRow = derived.hedgedYieldRows.find((r) => r.assetId === 'fi-au')!;
     const sg10yRow = derived.hedgedYieldRows.find((r) => r.assetId === 'fi-sg')!;
     const audHedge = derived.fxState.audSgd.exactReturnPct;
+    expect(audHedge).toBeCloseTo(-0.6708, 2);
+    expect(au10yRow.hedgedYieldPct).toBeCloseTo(3.7, 2);
     expect(
       au10yRow.pickupVsSg10yBps,
       `AU 10Y hedged=${au10yRow.hedgedYieldPct.toFixed(2)}% vs SG 10Y=${sg10yRow.hedgedYieldPct.toFixed(2)}% (exact CIP=${audHedge.toFixed(3)}%)`
-    ).toBeLessThan(0);
+    ).toBeGreaterThanOrEqual(48);
+    expect(au10yRow.pickupVsSg10yBps).toBeLessThanOrEqual(52);
   });
 
   it('5B-i. Senior Direct Lending flat-curve parity: spotSofrPct MUST equal 5.33% when all SOFR OIS tenors=5.33% (exposes -26 bps baseline offset bug)', () => {
@@ -1082,8 +1089,13 @@ describe('Suite 6 — Extreme Boundary & Adversarial Fuzz Tests', () => {
 
     const pRecover = rebalanceScenarioProbabilities(pBase100, 'base', 33);
     expect(pRecover.base + pRecover.upside + pRecover.downside).toBe(100);
-    expect(pRecover.upside).toBe(33);
-    expect(pRecover.downside).toBe(34);
+    // P2-8: Recovery from 100% preserves DEFAULT_SCENARIO_PROBS ratio (upside:downside = 20:25 -> 30/37)
+    expect(pRecover.upside).toBe(30);
+    expect(pRecover.downside).toBe(37);
+
+    // P2-8: Pulling downside from 100% -> 75% preserves 55:20 ratio (18/7/75, Base > Upside)
+    const pDownRecover = rebalanceScenarioProbabilities(pDown100, 'downside', 75);
+    expect(pDownRecover).toEqual({ base: 18, upside: 7, downside: 75 });
 
     const dragSeq: Array<[ScenarioKey, number]> = [
       ['base', 33.333333],
@@ -1333,8 +1345,9 @@ describe('Suite 6 — Extreme Boundary & Adversarial Fuzz Tests', () => {
       pickupDeltaBps: usShiftedPickup - usBasePickup,
     });
 
+    const expectedDeltaBps = -Math.round((3.5 - BASELINE_ANCHORS.sg10y) * 100);
     expect(inRange.fxState.sg10yBenchmarkPct).toBeCloseTo(3.5, 4);
-    expect(usShiftedPickup - usBasePickup).toBeCloseTo(-127, 0);
+    expect(usShiftedPickup - usBasePickup).toBeCloseTo(expectedDeltaBps, 0);
   });
 
   it('6E-ii. Cross-pillar sg10y-yield out-of-range (8.00% > max 5.00%) clamp consistency between P4 benchmark and P3 fi-sg F indicator', () => {

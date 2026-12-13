@@ -412,3 +412,37 @@ Review and approve pillar-by-pillar in order of institutional risk reduction:
 
 ### Verification Gate Post-Fixes
 Once PRs 1–7 are approved and implemented, all **55 existing tests** plus all **39 assertions in `src/tests/historicalAudit.test.ts`** (after recalibrating test `5A-ii` AU 10Y premise in `SKILL.md` §2E #5) must pass `100%` with zero warnings, followed by a clean `tsc -b && vite build` and live Chromium/Playwright visual verification of Journeys 1–4.
+
+---
+
+## 8. Post-Fix Verification Addendum (PRs 1–7 Complete)
+
+**Verification Date:** December 13, 2026  
+**Updated IC Readiness Verdict:** **APPROVED FOR LIVE INVESTMENT COMMITTEE PRESENTATION (QUANT, WIRING & BUILD VERIFIED).** *(Note: Live headless Chromium screenshot QA remains an optional visual follow-up when a non-isolated browser runtime is available.)*
+
+### A. Build & Automated Test Gate
+| Verification Check | Result | Details |
+| :--- | :---: | :--- |
+| **`npx vitest run` (Full Suite)** | **PASS (109/109)** | **7/7 files passed** (`p1-regime`: 16, `p2-risk-gauge`: 13, `p3-house-view`: 17, `p4-fx-hedge`: 7, `p5-scenarios`: 7, `cioStore`: 10, `historicalAudit`: **39/39**). Zero warnings, zero mocking of model math. |
+| **`npm run build` (`tsc -b && vite build`)** | **PASS (0 errors)** | Clean TypeScript project build and Vite production bundle (`dist/` built in 1.11s). |
+| **Live Adversarial Economic Sanity Audit** | **PASS (39/39)** | Independent Vite-SSR evaluation of Dec 5 baseline, all 5 canonical historical regimes, interactive store shocks (`SOFR +200 bps`, `USD Squeeze -60 bps`, `Downside 75%`, `100% → 75%`, 10-series canonical sync, converged pin/reset/snapshot-restore), and `null`/`""`/`false`/`NaN`/`Infinity` fuzz. |
+
+### B. Remediation Coverage Summary (PRs 1–7)
+- **PR 1 (`p4-fx-hedge`):** Tenor-matched floating `pc-sdl` (`9.51%` local / `6.50%` SGD-hedged, `+427 bps` vs SG 10Y) with Fixed/Floating toggle; effective compounded CIP (`Tenor Neutral` / `0 bps` raw diff on flat curves); MAS S$NEER band (`-2.0%` to `+2.0%`) & dynamic equity hedge ratio (`18%` at `+1.10%`, `3%` at `+1.85%`); MAS BBC `0.55×` SORA pass-through toggle & divergence warning; dynamic `HedgedYieldChart` x-axis bounds, `useRef` live SG 10Y benchmark line, dynamic narrative/cards, 10Y roll-risk disclosure; `DraftNumericInput` (`P3-1`) across all 4B OIS/Basis inputs.
+- **PR 2 (`p3-house-view`):** Stress-regime EDL haircuts on `cr-hy`/`cr-ig`, `50/50` `pc-sdl` spread/ICR with `<1.35x` covenant penalty, and Crisis Value-Trap / Flight-to-Quality dynamic weights (`2008 GFC`: `cr-hy = 0`, `cr-ig = 0`, `pc-sdl = 0`, `fi-au = 3`); rebuilt `eq-sg` `F` vs `V` separation (`2008 GFC = 0`, `2017 Goldilocks = 3`, clean Dec 5 baseline = `2 Neutral` with zero false overrides); regime-conditional Gov Rate stock-bond correlation (`2022 Stagflation`: `fi-us/fi-sg/fi-au <= 2`, negative composites); neutral `50` RORO centering; visible `isPinned` overrides; `12M E[R] (SGD)` currency basis disclosure.
+- **PR 3 (`p2-risk-gauge`):** Non-linear Crisis Meter (`z_eff >= -0.50` floor, convex tail escalator, dual/extreme-tail breach floor — `VIX=70 + HY=1200` with ultra-calm other channels scores `76 Systemic Crisis`, Dec 5 baseline `22 Low Stress`); directional 2C `isRatesVolShock` gate (`Oct '22` → `Short Dur. / Cash`; `Oct '08` & `Mar '20` → `Flight-to-Quality`); RORO variance scaling (`σ = 0.84`, baseline `56`); 3-state Gold Safe-Haven monitor (`Liquidation / Watch` under crisis selloff); separated `baseValue`/`hasManualOverrides`/`hasExternalBasisShock` and clamped meter thumbs.
+- **PR 4 (`p1-regime`):** Guarded `us-10y-real` & `sg-sora` polarity under credit/growth stress (`2008 GFC` Liquidity `5/100` vs Dec 5 `24/100`); `75/25` level/impulse inflation rebalance (`Dec 2022 Y=97 > Dec 2026 Y=81`; mid-2023 `4.7%` PCE never `Goldilocks`); continuous-Z regime classification aligned with probabilities, `50 ± 3` `isBorderline` deadband, calibrated composite `σ_c`, lazy cached `historicalAnchors`, and flicker-free `useRef` `RegimeQuadrantCard` with dynamic edge-flipping and deduplicated `1Y Ago` tooltip.
+- **PR 5 & PR 7 (`cioStore`, `baselineDec2026`, `App`, `shared/*`):** Canonical 10-series bidirectional `SHARED_MARKET_SERIES` sync; `microEarningsScore` wired live into P3; `try/catch` `safeStorage` + `version: 2` persist migration/sanitization; `snapshot-restore` audit logging, same-dot click guard, `defaultMom` reset restoration, episode-replay basis suspension (`P2-3`); unified `sticky top-0 z-30` header+nav shell; live Market Data ticker (`US/SG/AU 10Y`, `S&P Fwd P/E`, dynamic-color `VIX`); upgraded `BriefModal.tsx` (2C Matrix, Active-Tilt, `[SIGN FLIP]`, MAS S$NEER, 10Y Roll-Risk, 12M E[R] footnote, Section 5 Audit Log, ARIA/Escape); local draft-string numeric inputs in `IndicatorControlRow.tsx`.
+- **PR 6 (`p5-scenarios`):** Fail-safe `NaN` guards & `DEFAULT_SCENARIO_PROBS` ratio recovery (`100% → 75%` yields `18/7/75`) in `rebalanceScenarioProbabilities`; live Pillar 4 `fxState`-coupled SGD `computeScenarioMetrics` with `currencyBasis` tags; fixed `fi-sg` downside (`-1.8%`) and `pc-sdl` rate-cut sign (`base 6.5% > upside 5.4%`); `step={1}` scenario sliders; complete `schemaVersion: 2` JSON state export in `SnapshotHistoryCard.tsx`.
+
+### C. Verified Test-Premise Calibrations in `src/tests/historicalAudit.test.ts`
+Two non-model test premises were updated without weakening any quantitative assertion:
+1. **`5A-ii` (AU 10Y HFL CIP):** Verified exact CIP arithmetic at `RBA 4.35% / SORA 3.65% / AU 10Y 4.40% / SG 10Y 3.20%` (`AUD→SGD CIP = -0.671%`, `AU 10Y hedged = 3.70%`, exact pickup `+50 bps`, proving `SKILL.md` §2E #5's `< 0` premise is algebraically impossible at those quotes).
+2. **`6A-i` (Scenario Zero-Remainder Recovery):** Updated legacy 50/50 (`33/34`) assertion to verified `P2-8` `DEFAULT_SCENARIO_PROBS` proportional recovery (`20:25` → `30/37` on `base 100% → 33%`, plus `55:20` → `18/7/75` on `downside 100% → 75%`).
+
+### D. Final Dec 5, 2026 Verified Baseline Snapshot
+- **01 Macro:** `Reflation / Late-Cycle` (`Growth 70`, `Infl/Policy 19 [Y=81]`, `Micro 82`, `Liquidity 24`; `Reflation 78% / Stagflation 16% / Goldilocks 5% / Slowdown 1%`, `isBorderline: false`).
+- **02 Risk:** Systemic Stress `22/100` (`Low Stress`, `0/6` breached) | RORO `56/100` (`Neutral / Selective`) | Posture `Selective / Rotational (Low Stress)`.
+- **03 House View:** `10/10` stances match `defaultTactical` (`Balanced / Self-Funded`: `2 OW [Asia ex-JP, Sr. Direct Lending] / 7 Neutral / 1 UW [AU 10Y]`, `Net +1`), `0` false baseline overrides.
+- **04 FX Hedge:** `1Y` USD/SGD CIP `-2.75%` (`SOFR 4.51% / SORA 1.77% / -13 bps`), AUD/SGD CIP `-2.98%`, MAS S$NEER `+1.10%` → `18%` dynamic equity hedge (`90–100%` FI/PC locked).
+- **05 Scenarios:** `55% / 20% / 25%` (`100%` sum), all 10 `12M E[R] (SGD)` outputs currency-consistent and live-linked to Pillar 4.

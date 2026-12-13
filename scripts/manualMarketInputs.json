@@ -1,0 +1,59 @@
+{
+  "asOf": "Dec 11, 2026",
+  "asOfIso": "2026-12-11",
+  "notes": "Verified institutional consensus, survey, Private Credit, and interdealer OIS/CCS overlay for series not available on free public APIs. Merged by scripts/refreshAllMarketData.ts.",
+  "anchors": {
+    "rba": 4.85,
+    "sneerBandPct": 1.1,
+    "nyFedRecessionOdds": 0.8,
+    "auGdpYoY": 1.9,
+    "msciApxj": 804.24
+  },
+  "p1Macro": {
+    "global-pmi": 52.4,
+    "us-pmi": 53.7,
+    "sg-sipmm-pmi": 51.5,
+    "sp500-ntm-eps": 16.8,
+    "sp500-eps-rev": 4.2,
+    "sp500-op-margin": 13.4,
+    "apxj-eps-rev": -0.4
+  },
+  "p3HouseView": {
+    "us-ntm-eps": 16.8,
+    "us-eps-rev": 4.2,
+    "us-fwd-pe": 16.6,
+    "asia-ntm-eps": 14.2,
+    "asia-eps-rev": -0.4,
+    "asia-fwd-pe": 11.4,
+    "cn-eps-rev": -1.2,
+    "cn-fwd-pe": 9.4,
+    "sg-sti-ntm-eps": 4.0,
+    "sg-sti-pe": 11.8,
+    "sg-sti-div-yield": 4.8,
+    "au10y-real-yield": 0.99,
+    "pc-spread-sofr": 500,
+    "pc-icr": 1.78
+  },
+  "p4Ois": {
+    "sofr-1m": 4.24,
+    "sofr-3m": 4.32,
+    "sofr-6m": 4.41,
+    "sofr-1y": 4.49,
+    "rba-1m": 4.84,
+    "rba-3m": 4.86,
+    "rba-6m": 4.84,
+    "rba-1y": 4.78,
+    "sora-1m": 1.67,
+    "sora-3m": 1.72,
+    "sora-6m": 1.74,
+    "sora-1y": 1.77,
+    "usd-basis-1m": -14,
+    "usd-basis-3m": -10,
+    "usd-basis-6m": -11,
+    "usd-basis-1y": -12,
+    "aud-basis-1m": -10,
+    "aud-basis-3m": -8,
+    "aud-basis-6m": -7,
+    "aud-basis-1y": -6
+  }
+}

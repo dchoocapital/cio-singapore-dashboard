@@ -78,7 +78,7 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
   };
 
   const contagionTone =
-    crisis.breachedCount >= 3
+    crisis.breachedCount >= 3 || crisis.score >= 66
       ? 'bg-rose-100 text-rose-800 border-rose-200'
       : crisis.breachedCount >= 1
       ? 'bg-amber-100 text-amber-800 border-amber-200'
@@ -121,13 +121,13 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
               onClick={() => applyRiskEpisodePreset(ep.id)}
               title={`Click to replay ${ep.label}: Stress ${ep.stressScore}/100, RORO ${ep.roroScore}/100`}
               className="w-2 h-2 rounded-full bg-white/90 border border-slate-700 absolute top-1/2 -translate-y-1/2 -translate-x-1/2 hover:scale-125 transition z-10"
-              style={{ left: `${ep.stressScore}%` }}
+              style={{ left: `clamp(4px, ${ep.stressScore}%, calc(100% - 4px))` }}
               aria-label={`Benchmark marker ${ep.label} (${ep.stressScore}/100)`}
             />
           ))}
           <div
             className="w-4 h-4 rounded-full bg-slate-900 border-2 border-white shadow absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-150 z-20"
-            style={{ left: `${crisis.score}%` }}
+            style={{ left: `clamp(8px, ${crisis.score}%, calc(100% - 8px))` }}
           />
         </div>
         <div className="flex justify-between text-[10px] text-slate-400 tabular-nums">
@@ -243,9 +243,10 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
                 : ind.clampedZ >= 0.35
                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                 : 'bg-emerald-50 text-emerald-700 border-emerald-200';
-            const baseSliderVal = ind.basisAddonBps
-              ? Math.max(ind.def.min, ind.value - ind.basisAddonBps)
-              : ind.value;
+            const basisCapped =
+              ind.basisAddonBps !== undefined &&
+              ind.basisAddonBps > 0 &&
+              ind.baseValue + ind.basisAddonBps > ind.def.max;
 
             return (
               <IndicatorControlRow
@@ -259,7 +260,9 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
                 extraBadge={
                   ind.basisAddonBps
                     ? {
-                        text: `+${ind.basisAddonBps} bps P4 Basis`,
+                        text: basisCapped
+                          ? `+${ind.basisAddonBps} bps P4 Basis (eff. ${ind.formattedValue})`
+                          : `+${ind.basisAddonBps} bps P4 Basis`,
                         toneClassName: 'bg-rose-50 text-rose-700 border-rose-200',
                       }
                     : undefined
@@ -267,9 +270,9 @@ export function CrisisMeterCard({ crisis, episodes }: CrisisMeterCardProps) {
                 zBadgeText={`z=${ind.clampedZ >= 0 ? '+' : ''}${ind.clampedZ.toFixed(2)}`}
                 zBadgeToneClassName={zBadge}
                 isOverridden={ind.isOverridden}
-                showResetButton={!ind.basisAddonBps}
+                showResetButton={ind.hasManualOverride}
                 onReset={() => resetRiskIndicator(ind.def.id)}
-                value={baseSliderVal}
+                value={ind.baseValue}
                 min={ind.def.min}
                 max={ind.def.max}
                 step={ind.def.step}

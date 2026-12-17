@@ -57,10 +57,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
   it('propagates Pillar 4 4B OIS & basis edits to Pillar 2A Funding Stress, Carry Watch, and Pillar 3 floating/hedged yields', () => {
     const baseDerived = deriveCioModels(useCioStore.getState());
-    // Live Dec 11, 2026 Market OIS 1Y baseline: SOFR 4.49%, SORA 1.77%, basis -12 bps -> -2.7180% (-352 pips)
-    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7180, 3);
+    // Live Dec 16, 2026 Market OIS 1Y baseline: SOFR 4.50%, SORA 1.82%, basis -15 bps -> -2.7081% (-352 pips)
+    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7081, 3);
     expect(baseDerived.crisis.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(baseDerived.crisis.score).toBe(21);
+    expect(baseDerived.crisis.score).toBe(25);
     expect(baseDerived.crisis.band).toBe('Low Stress');
     expect(baseDerived.roro.score).toBe(BASELINE_RORO_SCORE);
     expect(baseDerived.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
@@ -78,16 +78,16 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     });
     const updated = deriveCioModels(useCioStore.getState());
     expect(updated.fxState.spotSofrPct).toBeCloseTo(5.76, 2);
-    // (1 + 0.0177 - 0.0012) / (1 + 0.0608) - 1 = -4.1761%
-    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1761, 3);
-    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.18%');
+    // (1 + 0.0182 - 0.0015) / (1 + 0.0608) - 1 = -4.1572%
+    expect(updated.fxState.usdSgd.exactReturnPct).toBeCloseTo(-4.1572, 3);
+    expect(updated.crisis.sgdCarryWatch.valueText).toBe('-4.16%');
     expect(updated.crisis.sgdCarryWatch.tone).toBe('rose');
     expect(updated.crisis.score).toBe(BASELINE_CRISIS_SCORE);
 
     // Pillar 3 US IG Credit exact multiplicative SGD-hedged yield & bps pickup recalculate live
     const updatedIg = updated.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
     const expectedIgHedged =
-      ((1 + 0.0594) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
+      ((1 + 0.0586) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
     expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(expectedIgHedged, 4);
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
@@ -100,8 +100,8 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const chartIg = updated.hedgedYieldRows.find((r) => r.assetId === 'cr-ig')!;
     expect(chartIg.hedgedYieldPct).toBeCloseTo(updatedIg.hedgedYield!.hedgedYieldPct, 4);
 
-    // Widening Pillar 4B 1Y USD/SGD cross-currency basis to -77 bps (-65 bps squeeze vs -12 bps baseline) spikes Pillar 2A Funding Stress & Crisis Score
-    useCioStore.getState().setOisQuote('usd-basis-1y', -77);
+    // Widening Pillar 4B 1Y USD/SGD cross-currency basis to -80 bps (-65 bps squeeze vs -15 bps baseline) spikes Pillar 2A Funding Stress & Crisis Score
+    useCioStore.getState().setOisQuote('usd-basis-1y', -80);
     const basisShocked = deriveCioModels(useCioStore.getState());
     expect(basisShocked.fxState.activeUsdBasisDeltaBps).toBe(-65);
     const fundingTw = basisShocked.crisis.tripwires.find(
@@ -110,24 +110,24 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(fundingTw.tone).toBe('rose');
     expect(basisShocked.crisis.score).toBeGreaterThan(BASELINE_CRISIS_SCORE);
 
-    // Quick shock Fed -50 bps (0.55x SORA) updates 4B SOFR & SORA + P3 floating PC AND canonically syncs Pillar 1 sg-sora by delta (-28 bps: 1.43% -> 1.15%)
+    // Quick shock Fed -50 bps (0.55x SORA) updates 4B SOFR & SORA + P3 floating PC AND canonically syncs Pillar 1 sg-sora by delta (-28 bps: 1.48% -> 1.20%)
     useCioStore.getState().resetFx();
     useCioStore.getState().importOisQuotes(buildQuickCurveShockOverrides('fed-cut-50'));
     const afterFedCut = deriveCioModels(useCioStore.getState());
-    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.74, 2);
-    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.39, 2);
+    expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.69, 2);
+    expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.42, 2);
     const fedCutPc = afterFedCut.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(8.99, 2); // 1Y SOFR 3.99% + 500 bps
+    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(9.0, 2); // 1Y SOFR 4.00% + 500 bps
     const p1Sora = afterFedCut.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
-    expect(p1Sora.value).toBeCloseTo(1.15, 2);
+    expect(p1Sora.value).toBeCloseTo(1.2, 2);
     useCioStore.getState().resetFx();
     const afterFxReset = deriveCioModels(useCioStore.getState());
     const p1SoraReset = afterFxReset.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
-    expect(p1SoraReset.value).toBeCloseTo(1.43, 2);
+    expect(p1SoraReset.value).toBeCloseTo(1.48, 2);
   });
 
   it('wires Pillar 2 Stress & RORO Appetite live into Pillar 3 M_Regime & T_Momentum and canonically syncs shared series on episode replay', () => {
@@ -293,14 +293,14 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
       state.activeRiskEpisodeId
     );
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
-    expect(md).toContain('Snapshot As Of: Dec 11, 2026');
+    expect(md).toContain('Snapshot As Of: Dec 16, 2026');
     expect(md).toContain('Ref SOFR 5.76%');
-    expect(md).toContain('-4.18% p.a.');
+    expect(md).toContain('-4.16% p.a.');
     expect(md).toContain('MAS S$NEER Band & Dynamic Hedge Policy:');
     expect(md).toContain('10Y FX Roll-Risk Disclosure:');
     expect(md).toContain('Portfolio Active-Tilt Balance:');
     expect(md).toContain('[SIGN FLIP]');
-    expect(md).toContain('[2.18% SGD Base Benchmark]');
+    expect(md).toContain('[2.13% SGD Base Benchmark]');
     expect(md).toContain('12M E[R] Currency Basis Footnote:');
     expect(md).toContain('## 5. Conviction Audit Log (1 recorded event)');
     expect(md).toContain('**Downside Risk (75%)');
@@ -395,7 +395,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(shocked.fxState.oisOverrideCount).toBe(2);
     // 1M & 3M USD OIS remain untouched when only sofr-1y is overridden
     expect(shocked.fxState.usdSgd.tenor).toBe('3M');
-    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.32, 4);
+    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.31, 4);
     expect(shocked.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(shocked.fxState.audExecution.recommendation).toBe('Roll 3M Forward');
 
@@ -439,7 +439,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const baseGov = baseMatrix.find((r) => r.id === 'mx-gov')!;
     expect(baseUs.valuationLabel).toContain('16.6x');
     expect(baseUs.valuationBucket).toBe('Cheap');
-    expect(baseGov.valuationLabel).toContain('2.78%');
+    expect(baseGov.valuationLabel).toContain('2.77%');
     expect(baseGov.valuationBucket).toBe('Cheap');
 
     // Push US Fwd P/E to rich 23.5x in Pillar 3 and US 10Y Real TIPS down to 0.40% in Pillar 1
@@ -486,9 +486,9 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(st.riskIndicatorOverrides['apxj-200d']).toBe(-11.0);
     expect(st.riskIndicatorOverrides['sti-200d']).toBe(-6.5);
 
-    // 3. P1 sg-sora -> P4 sora-1m delta sync (+1.00%: 1.43 -> 2.43 maps 1.67 -> 2.67)
-    store.setRegimeIndicator('sg-sora', 2.43);
-    expect(useCioStore.getState().oisCurveOverrides['sora-1m']).toBeCloseTo(2.67, 2);
+    // 3. P1 sg-sora -> P4 sora-1m delta sync (+1.00%: 1.48 -> 2.48 maps 1.70 -> 2.70)
+    store.setRegimeIndicator('sg-sora', 2.48);
+    expect(useCioStore.getState().oisCurveOverrides['sora-1m']).toBeCloseTo(2.7, 2);
 
     // 4. Out-of-range imports are clamped cleanly to [def.min, def.max]
     store.importRegimeIndicators({ 'us-pmi': 999 });

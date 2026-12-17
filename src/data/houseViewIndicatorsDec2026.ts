@@ -134,7 +134,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -4.0,
+    currentValue: -5.4,
     mean10Y: 3.8,
     std10Y: 7.5,
     polarity: 1,
@@ -144,7 +144,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.5,
     source: 'S&P / FRED',
     seriesCode: 'FRED:SP500_200D',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 2. Asia ex-Japan Equities (eq-asia) ──
@@ -227,7 +227,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -7.5,
+    currentValue: -12.3,
     mean10Y: 1.5,
     std10Y: 8.5,
     polarity: 1,
@@ -237,7 +237,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.5,
     source: 'MSCI / iShares',
     seriesCode: 'YAHOO:AAXJ_200D',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 3. China Equities (eq-china) ──
@@ -297,7 +297,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -13.5,
+    currentValue: -14.5,
     mean10Y: 1.0,
     std10Y: 9.5,
     polarity: 1,
@@ -307,7 +307,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.5,
     source: 'MSCI / iShares',
     seriesCode: 'YAHOO:MCHI_200D',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 4. Singapore Equities (eq-sg) ──
@@ -394,7 +394,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -9.0,
+    currentValue: -9.6,
     mean10Y: 1.0,
     std10Y: 6.0,
     polarity: 1,
@@ -404,7 +404,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.5,
     source: 'SGX / FTSE',
     seriesCode: 'YAHOO:^STI_200D',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 5. US Long-Term Gov Rates (fi-us) ──
@@ -422,7 +422,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalUnit: 'bps',
     evalDecimals: 0,
     evalSigned: true,
-    currentValue: 4.88,
+    currentValue: 4.9,
     mean10Y: 0,
     std10Y: 100,
     polarity: 1,
@@ -432,7 +432,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'US Treasury / FRED',
     seriesCode: 'FRED:DGS10',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'us10y-real-tips',
@@ -444,7 +444,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     region: 'US',
     unit: '%',
     decimals: 2,
-    currentValue: 2.78,
+    currentValue: 2.77,
     mean10Y: 1.25,
     std10Y: 1.15,
     polarity: 1,
@@ -454,7 +454,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'FRED',
     seriesCode: 'FRED:DFII10',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'us10y-3m-chg',
@@ -467,7 +467,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     signed: true,
-    currentValue: -20,
+    currentValue: -5,
     mean10Y: 0,
     std10Y: 55,
     polarity: -1,
@@ -477,7 +477,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 2,
     source: 'US Treasury / FRED',
     seriesCode: 'FRED:DGS10_3M',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 6. Singapore Long-Term Gov Rates (fi-sg) ──
@@ -495,7 +495,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalUnit: 'bps',
     evalDecimals: 0,
     evalSigned: true,
-    currentValue: 2.18,
+    currentValue: 2.13,
     mean10Y: 35,
     std10Y: 60,
     polarity: 1,
@@ -505,7 +505,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'MAS Open Data',
     seriesCode: 'MAS:SGS_10Y',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   // Note: fi-sg Valuation (100% wt) is live-derived SG 10Y Real Yield (sg10y-yield - P1 sg-core-cpi)
   {
@@ -519,7 +519,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     signed: true,
-    currentValue: -8,
+    currentValue: -13,
     mean10Y: 0,
     std10Y: 35,
     polarity: -1,
@@ -529,7 +529,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 2,
     source: 'MAS Open Data',
     seriesCode: 'MAS:SGS_10Y_3M',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 7. Australia Long-Term Gov Rates (fi-au) ──
@@ -547,7 +547,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalUnit: 'bps',
     evalDecimals: 0,
     evalSigned: true,
-    currentValue: 4.69,
+    currentValue: 4.71,
     mean10Y: 0,
     std10Y: 100,
     polarity: 1,
@@ -557,7 +557,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'RBA / FRED',
     seriesCode: 'FRED:IRLTLT01AUM156N',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'au10y-real-yield',
@@ -621,7 +621,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalUnit: 'bps',
     evalDecimals: 0,
     evalSigned: true,
-    currentValue: 5.94,
+    currentValue: 5.86,
     mean10Y: 28, // Multiplicative 10Y avg SGD-hedged IG pickup (~12 bps below naive additive 40 bps mean)
     std10Y: 55,
     polarity: 1,
@@ -631,7 +631,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLC0A0CMEY',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'ig-oas',
@@ -644,7 +644,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 97,
+    currentValue: 103,
     mean10Y: 120,
     std10Y: 0.32,
     polarity: 1,
@@ -654,7 +654,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 2,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLC0A0CM',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'ig-oas-3m',
@@ -667,7 +667,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     signed: true,
-    currentValue: 12,
+    currentValue: 25,
     mean10Y: 0,
     std10Y: 18,
     polarity: -1,
@@ -677,7 +677,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 2,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLC0A0CM_3M',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 9. High Yield Credit (cr-hy) ──
@@ -695,7 +695,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     evalUnit: 'bps',
     evalDecimals: 0,
     evalSigned: true,
-    currentValue: 8.44,
+    currentValue: 8.57,
     mean10Y: 275,
     std10Y: 135,
     polarity: 1,
@@ -705,7 +705,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2EY',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'hy-oas',
@@ -718,7 +718,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 376,
+    currentValue: 391,
     mean10Y: 420,
     std10Y: 0.35,
     polarity: 1,
@@ -728,7 +728,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'hy-oas-3m',
@@ -741,7 +741,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     signed: true,
-    currentValue: 62,
+    currentValue: 121,
     mean10Y: 0,
     std10Y: 65,
     polarity: -1,
@@ -751,7 +751,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2_3M',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 10. Senior Direct Lending / Private Credit (pc-sdl) ──
@@ -815,7 +815,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 1,
     signed: true,
-    currentValue: -0.8,
+    currentValue: -3.9,
     mean10Y: 0.5,
     std10Y: 4.5,
     polarity: 1,
@@ -825,7 +825,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.2,
     source: 'Morningstar LSTA / VanEck',
     seriesCode: 'YAHOO:BKLN_BIZD_200D',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 ];
 

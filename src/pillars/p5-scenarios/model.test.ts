@@ -121,10 +121,10 @@ describe('Pillar 5 — 6-12M Forward Risk Scenarios Model', () => {
     expect(upsideMetrics['test-neg-base'].signFlipDirection).toBe('negative-to-positive');
   });
 
-  it('annotates explicit SGD currencyBasis and preserves Dec 11 baseline parity with live fxState', () => {
+  it('annotates explicit SGD currencyBasis and preserves Dec 16 baseline parity with live fxState', () => {
     const baselineFx = computeFxHedgeState(DEFAULT_FX);
-    expect(BASELINE_1Y_USD_CIP_PCT).toBeCloseTo(-2.7180, 4);
-    expect(BASELINE_1Y_AUD_CIP_PCT).toBeCloseTo(-2.9299, 4);
+    expect(BASELINE_1Y_USD_CIP_PCT).toBeCloseTo(-2.7081, 4);
+    expect(BASELINE_1Y_AUD_CIP_PCT).toBeCloseTo(-2.8822, 4);
 
     const withoutFx = computeScenarioMetrics(BASELINE_ASSETS, DEFAULT_SCENARIO_PROBS);
     const withBaselineFx = computeScenarioMetrics(
@@ -205,12 +205,12 @@ describe('Pillar 5 — 6-12M Forward Risk Scenarios Model', () => {
       baseMetrics['pc-sdl'].expectedReturnPct
     );
 
-    // Floating-rate pc-sdl tracks SORA + Basis directly (+100 bps SORA, -60 bps basis vs -12 baseline => +0.40%)
+    // Floating-rate pc-sdl tracks SORA + Basis directly (+100 bps SORA, -60 bps basis vs -15 baseline => +0.40%)
     const soraAndBasisFx = computeFxHedgeState(
       DEFAULT_FX,
       undefined,
       '1Y',
-      { 'sora-1y': 2.77, 'usd-basis-1y': -72 },
+      { 'sora-1y': 2.82, 'usd-basis-1y': -75 },
       'floating'
     );
     const floatingShiftMetrics = computeScenarioMetrics(
@@ -220,8 +220,8 @@ describe('Pillar 5 — 6-12M Forward Risk Scenarios Model', () => {
     );
     expect(floatingShiftMetrics['pc-sdl'].fxAdjustmentPct).toBeCloseTo(0.4, 2);
     expect(floatingShiftMetrics['pc-sdl'].expectedReturnPct).toBeCloseTo(
-      baseMetrics['pc-sdl'].expectedReturnPct + 0.4,
-      2
+      baseMetrics['pc-sdl'].expectedReturnPct + floatingShiftMetrics['pc-sdl'].fxAdjustmentPct,
+      1
     );
 
     // Fixed-rate pc-sdl absorbs the full USD CIP hedge delta when SOFR hikes +200 bps

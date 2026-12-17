@@ -40,7 +40,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     );
   });
 
-  it('produces 20Y-calibrated Low Stress (21/100) and Deep Risk-Off RORO (6/100) at Dec 11, 2026 baseline', () => {
+  it('produces 20Y-calibrated Low Stress (25/100) and Deep Risk-Off RORO (2/100) at Dec 16, 2026 baseline', () => {
     const fxState = computeFxHedgeState(DEFAULT_FX);
     const stressDefaultFx = computeSystemicStress();
     const stress = computeSystemicStress(
@@ -54,20 +54,20 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
       fxState.usdSgd.exactReturnPct,
       6
     );
-    expect(stressDefaultFx.sgdCarryWatch.valueText).toBe('-2.72%');
+    expect(stressDefaultFx.sgdCarryWatch.valueText).toBe('-2.71%');
     expect(stress.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(stress.score).toBe(21);
+    expect(stress.score).toBe(25);
     expect(stress.band).toBe('Low Stress');
     expect(stress.tone).toBe('emerald');
     expect(stress.tripwires).toHaveLength(6);
     expect(stress.breachedCount).toBe(0);
     expect(stress.contagionBonus).toBe(0);
-    expect(stress.sgdCarryWatch.valueText).toBe('-2.72%');
+    expect(stress.sgdCarryWatch.valueText).toBe('-2.71%');
     expect(stress.hasManualOverrides).toBe(false);
     expect(stress.hasExternalBasisShock).toBe(false);
 
     expect(roro.score).toBe(BASELINE_RORO_SCORE);
-    expect(roro.score).toBe(6);
+    expect(roro.score).toBe(2);
     expect(roro.regimeLabel).toBe('Deep Risk-Off');
     expect(roro.domains).toHaveLength(4);
     expect(roro.breadth.riskOnCount).toBe(0);
@@ -208,7 +208,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     );
     expect(Number.isFinite(guarded.score)).toBe(true);
     expect(guarded.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(guarded.sgdCarryWatch.valueText).toBe('-2.72%');
+    expect(guarded.sgdCarryWatch.valueText).toBe('-2.71%');
     expect(guarded.hasExternalBasisShock).toBe(false);
   });
 

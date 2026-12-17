@@ -58,6 +58,15 @@ export async function loadManualInputs(): Promise<{
   }
 }
 
+export const FX_DRY_RUN_SPOT_BASELINE = {
+  usdSgdSpot: 1.3001,
+  usdSgd5dRange: '1.2914 – 1.3001',
+  audSgdSpot: 0.8359,
+  audSgd5dRange: '0.8359 – 0.8524',
+  sofr: 4.2,
+  sora: 1.48,
+} as const;
+
 export async function buildFxSnapshot(options: {
   dryRun?: boolean;
   fredKey?: string;
@@ -68,21 +77,16 @@ export async function buildFxSnapshot(options: {
 
   if (dryRun) {
     return {
-      asOf: manual.asOfIso ?? '2026-12-11',
+      asOf: manual.asOfIso ?? '2026-12-16',
       fetchedAt: new Date().toISOString(),
       spot: {
-        usdSgdSpot: 1.2967,
-        usdSgd5dRange: '1.2935 – 1.2975',
-        audSgdSpot: 0.8467,
-        audSgd5dRange: '0.8415 – 0.8540',
-        sofr: 3.87,
-        sora: 1.43,
+        ...FX_DRY_RUN_SPOT_BASELINE,
         rba: manual.anchors?.rba ?? 4.85,
         sneerBandPct: manual.anchors?.sneerBandPct ?? 1.1,
       },
       ois: { ...(manual.p4Ois ?? {}) },
       sources: {
-        mode: 'dry-run (Dec 11, 2026 FX Spot & 20-quote OIS/Basis baseline template)',
+        mode: 'dry-run (Dec 16, 2026 FX Spot & 20-quote OIS/Basis baseline template)',
       },
       notes: [
         'Paste this JSON directly into Pillar 4 -> Sub-Section 4B -> Import OIS.',

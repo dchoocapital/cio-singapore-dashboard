@@ -1,10 +1,17 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest';
+import manualInputs from '../../scripts/manualMarketInputs.json';
+import refreshFxRaw from '../../scripts/refreshFxData.ts?raw';
+import refreshHouseViewRaw from '../../scripts/refreshHouseViewData.ts?raw';
+import refreshMacroRaw from '../../scripts/refreshMacroData.ts?raw';
+import refreshRiskRaw from '../../scripts/refreshRiskData.ts?raw';
 import {
   BASELINE_ANCHORS,
   BASELINE_ASSETS,
   DEFAULT_FX,
   DEFAULT_SCENARIO_PROBS,
   RISK_MATRIX_SEEDS,
+  SCENARIO_DEFINITIONS,
   formatShortAsOf,
 } from '../data/baselineDec2026';
 import {
@@ -49,8 +56,8 @@ const asset = (id: string) => {
   return found;
 };
 
-describe('Market Data Cross-File Parity & Integrity Guard (22 Invariants)', () => {
-  it('enforces all 22 cross-file parity invariants across all 5 src/data/*Dec2026.ts files', () => {
+describe('Market Data Cross-File Parity & Integrity Guard (25 Invariants)', () => {
+  it('enforces all 25 cross-file, script, and narrative parity invariants across src/data/* and scripts/*', () => {
     // 1. Unified asOf timestamp across all daily market series and zero stale "Dec 5" stamps
     const asOf = BASELINE_ANCHORS.asOf;
     expect(BASELINE_ANCHORS.asOfIso).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -72,6 +79,8 @@ describe('Market Data Cross-File Parity & Integrity Guard (22 Invariants)', () =
       'us10y-real-tips',
       'sg10y-yield',
       'au10y-yield',
+      'au10y-real-yield',
+      'au10y-3m-chg',
       'ig-yield',
       'ig-oas',
       'hy-yield',
@@ -202,6 +211,76 @@ describe('Market Data Cross-File Parity & Integrity Guard (22 Invariants)', () =
         maximumFractionDigits: 2,
       })
     );
+
+    // 23. scripts/manualMarketInputs.json strictly mirrors src/data/*Dec2026.ts
+    expect(manualInputs.asOf).toBe(asOf);
+    expect(manualInputs.asOfIso).toBe(BASELINE_ANCHORS.asOfIso);
+    expect(manualInputs.anchors.rba).toBe(BASELINE_ANCHORS.rba);
+    expect(manualInputs.anchors.sneerBandPct).toBe(DEFAULT_FX.sneerBandPct);
+    expect(manualInputs.anchors.nyFedRecessionOdds).toBe(
+      BASELINE_ANCHORS.nyFedRecessionOdds
+    );
+    expect(manualInputs.anchors.auGdpYoY).toBe(BASELINE_ANCHORS.auGdpYoY);
+    expect(manualInputs.anchors.msciApxj).toBe(BASELINE_ANCHORS.msciApxj);
+    for (const [key, val] of Object.entries(manualInputs.p1Macro)) {
+      expect(p1(key).currentValue).toBe(val);
+    }
+    for (const [key, val] of Object.entries(manualInputs.p3HouseView)) {
+      expect(p3(key).currentValue).toBe(val);
+    }
+    for (const [key, val] of Object.entries(manualInputs.p4Ois)) {
+      expect(DEFAULT_OIS_INPUT_VALUES[key as keyof typeof DEFAULT_OIS_INPUT_VALUES]).toBe(val);
+    }
+
+    // 24. All 4 scripts/refresh*.ts dry-run baselines strictly match committed src/data/*Dec2026.ts
+    const extractNumericRecord = (source: string, constName: string): Record<string, number> => {
+      const rx = new RegExp(`export const ${constName}[^=]*=\\s*\\{([\\s\\S]*?)\\};`);
+      const match = source.match(rx);
+      if (!match) throw new Error(`Could not locate ${constName} in refresh script`);
+      const out: Record<string, number> = {};
+      for (const line of match[1].split('\n')) {
+        const pair = line.match(/^\s*['"]?([a-zA-Z0-9_-]+)['"]?\s*:\s*(-?\d+(?:\.\d+)?)\s*,?/);
+        if (pair) out[pair[1]] = Number(pair[2]);
+      }
+      return out;
+    };
+
+    const macroDryRun = extractNumericRecord(refreshMacroRaw, 'MACRO_DRY_RUN_BASELINE');
+    expect(refreshMacroRaw).toContain(`asOf: '${BASELINE_ANCHORS.asOfIso}'`);
+    expect(Object.keys(macroDryRun)).toHaveLength(REGIME_INDICATORS.length);
+    for (const ind of REGIME_INDICATORS) {
+      expect(macroDryRun[ind.id]).toBe(ind.currentValue);
+    }
+
+    const riskDryRun = extractNumericRecord(refreshRiskRaw, 'RISK_DRY_RUN_BASELINE');
+    const allP2 = [...STRESS_INDICATORS, ...RORO_INDICATORS, GOLD_MONITOR_INDICATOR];
+    expect(refreshRiskRaw).toContain(`asOf: '${BASELINE_ANCHORS.asOfIso}'`);
+    expect(Object.keys(riskDryRun)).toHaveLength(allP2.length);
+    for (const ind of allP2) {
+      expect(riskDryRun[ind.id]).toBe(ind.currentValue);
+    }
+
+    const hvDryRun = extractNumericRecord(refreshHouseViewRaw, 'HOUSE_VIEW_DRY_RUN_BASELINE');
+    expect(refreshHouseViewRaw).toContain(`asOf: '${BASELINE_ANCHORS.asOfIso}'`);
+    expect(Object.keys(hvDryRun)).toHaveLength(HOUSE_VIEW_INDICATORS.length);
+    for (const ind of HOUSE_VIEW_INDICATORS) {
+      expect(hvDryRun[ind.id]).toBe(ind.currentValue);
+    }
+
+    const fxSpotDryRun = extractNumericRecord(refreshFxRaw, 'FX_DRY_RUN_SPOT_BASELINE');
+    expect(refreshFxRaw).toContain(asOf);
+    expect(fxSpotDryRun.usdSgdSpot).toBe(BASELINE_ANCHORS.usdSgdSpot);
+    expect(fxSpotDryRun.audSgdSpot).toBe(BASELINE_ANCHORS.audSgdSpot);
+    expect(fxSpotDryRun.sofr).toBe(BASELINE_ANCHORS.sofr);
+    expect(fxSpotDryRun.sora).toBe(BASELINE_ANCHORS.sora);
+
+    // 25. Base Case scenario description matches live 1Y USD/SGD CIP hedge cost & US PMI anchor
+    const live1yUsdCost = Math.abs(
+      computeFxHedgeState(DEFAULT_FX, BASELINE_ANCHORS.sg10y, '1Y').usdSgd.exactReturnPct
+    ).toFixed(2);
+    const baseScenario = SCENARIO_DEFINITIONS.find((s) => s.id === 'base')!;
+    expect(baseScenario.description).toContain(`~${live1yUsdCost}%`);
+    expect(baseScenario.description).toContain(BASELINE_ANCHORS.usPmi.toFixed(1));
   });
 
   it('enforces finite bounds (min <= currentValue <= max) and weight sums across P1, P2, and P3', () => {

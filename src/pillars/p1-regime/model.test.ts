@@ -98,7 +98,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
 
   it('computes calibrated Late 2026 baseline sub-scores and exports matching baseline constants', () => {
     const out = computeRegimeFromIndicators();
-    expect(out.macroGrowthScore).toBe(80);
+    expect(out.macroGrowthScore).toBe(74);
     expect(out.inflationPolicyScore).toBe(29);
     expect(out.microEarningsScore).toBe(82);
     expect(out.liquidityRealRatesScore).toBe(21);
@@ -106,7 +106,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
     expect(out.activeRegime).toBe('Reflation / Late-Cycle');
     expect(out.isBorderline).toBe(false);
     expect(out.hasOverrides).toBe(false);
-    expect(out.baselinePoint).toEqual({ x: 80, y: 71 });
+    expect(out.baselinePoint).toEqual({ x: 74, y: 71 });
 
     expect(BASELINE_GROWTH_SCORE).toBe(out.macroGrowthScore);
     expect(BASELINE_INFLATION_POLICY_SCORE).toBe(out.inflationPolicyScore);
@@ -146,7 +146,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
     expect(dec22.y).toBeGreaterThan(out1.inflationPressureY);
   });
 
-  it('reproduces the 2023-2026 disinflation-to-reflation trajectory with 6M steady reflation velocity', () => {
+  it('reproduces the 2023-2026 disinflation-to-reflation trajectory with 6M moderating growth velocity', () => {
     const out = computeRegimeFromIndicators();
     expect(out.trajectory).toHaveLength(5);
     expect(out.trajectory.map((pt) => pt.id)).toEqual([
@@ -164,7 +164,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
     expect(out.trajectory[4].y).toBeGreaterThan(out.trajectory[2].y);
     expect(out.velocity6M.dx).toBeLessThan(0);
     expect(out.velocity6M.dy).toBeGreaterThanOrEqual(0);
-    expect(out.velocity6M.summary).toContain('Regime holding steady');
+    expect(out.velocity6M.summary).toContain('Growth momentum moderating');
   });
 
   it('produces soft regime probabilities that always sum strictly to 100%', () => {
@@ -193,7 +193,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
     expect(disinflation.inflationPolicyScore).toBeGreaterThan(50);
     expect(disinflation.inflationPressureY).toBeLessThan(50);
     expect(disinflation.activeRegime).toBe('Goldilocks');
-    expect(disinflation.baselinePoint).toEqual({ x: 80, y: 71 });
+    expect(disinflation.baselinePoint).toEqual({ x: 74, y: 71 });
 
     // Growth recession shock pushes Late 2026 over the Stagflation border
     const stagflation = computeRegimeFromIndicators({

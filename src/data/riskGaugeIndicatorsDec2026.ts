@@ -16,7 +16,7 @@ export interface RiskIndicatorDef {
   signed?: boolean;
   /** 'log' uses ln(x) standardization for right-skewed positive stress metrics */
   scale: 'linear' | 'log';
-  /** Observed baseline reading as of Dec 5, 2026 */
+  /** Observed baseline reading for current snapshot */
   currentValue: number;
   /** Structural 20Y/10Y cycle mean (raw level for linear; raw median/mean for log -> ln(mean10Y)) */
   mean10Y: number;

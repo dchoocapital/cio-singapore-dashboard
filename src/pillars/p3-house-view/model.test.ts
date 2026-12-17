@@ -97,7 +97,7 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
     }
   });
 
-  it('aligns baseline 4-factor model stances with Dec 11, 2026 quantitative defaults and tracks CIO overrides separately', () => {
+  it('aligns baseline 4-factor model stances with Dec 16, 2026 quantitative defaults and tracks CIO overrides separately', () => {
     const fxState = computeFxHedgeState(DEFAULT_FX);
     const scenarioMetrics = computeScenarioMetrics(
       BASELINE_ASSETS,
@@ -541,7 +541,7 @@ describe('Pillar 3 — CIO House View Matrix Model', () => {
       fxState,
       scenarioMetrics,
     });
-    // At live Dec 11, 2026 OIS (-2.72% USD hedge) & post-FOMC RORO drag, baseline has 0 OW vs -1 UW (fi-au) -> Balanced / Self-Funded
+    // At live Dec 16, 2026 OIS (-2.71% USD hedge) & post-FOMC RORO drag, baseline has 0 OW vs -1 UW (fi-au) -> Balanced / Self-Funded
     const baseTilt = computeActiveTiltSummary(baseRows);
     expect(baseTilt.owCount).toBe(0);
     expect(baseTilt.owDots).toBe(0);

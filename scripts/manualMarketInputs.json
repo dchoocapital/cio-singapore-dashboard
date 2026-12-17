@@ -11,7 +11,7 @@
   },
   "p1Macro": {
     "global-pmi": 52.4,
-    "us-pmi": 53.7,
+    "us-pmi": 51.3,
     "sg-sipmm-pmi": 51.5,
     "sp500-ntm-eps": 16.8,
     "sp500-eps-rev": 4.2,
@@ -30,7 +30,7 @@
     "sg-sti-ntm-eps": 4.0,
     "sg-sti-pe": 11.8,
     "sg-sti-div-yield": 4.8,
-    "au10y-real-yield": 0.99,
+    "au10y-real-yield": 0.91,
     "pc-spread-sofr": 500,
     "pc-icr": 1.78
   },

@@ -146,7 +146,7 @@ export const BASELINE_ANCHORS: MarketAnchors = {
   us10yRealTips: 2.77,
   goldPrice: 3638.8,
   dxy: 106.62,
-  usPmi: 53.7,
+  usPmi: 51.3,
   auGdpYoY: 1.9,
   sgCpi: 1.5,
   usCorePce: 3.3,
@@ -206,7 +206,7 @@ export const SCENARIO_DEFINITIONS: ScenarioDefinition[] = [
     label: 'Base Case',
     title: 'Higher-for-Longer Soft Landing',
     description:
-      'Following the Dec 10 FOMC +25 bps hike (4.00–4.25%), Fed pauses into 1H27; growth stays resilient (US PMI 53.7) while earnings broaden. US 10Y ranges 4.5%–5.0%; USD/SGD 1Y hedge cost holds ~2.72%.',
+      'Following the Dec 10 FOMC +25 bps hike (4.00–4.25%), Fed pauses into 1H27; growth cools to moderate expansion (US Flash PMI 51.3) while earnings broaden. US 10Y ranges 4.5%–5.0%; USD/SGD 1Y hedge cost holds ~2.71%.',
     winners: 'Senior Direct Lending, US IG, Quality US & Asia ex-JP Equities.',
     defaultProb: 55,
   },

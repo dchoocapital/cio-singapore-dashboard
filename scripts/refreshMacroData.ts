@@ -30,21 +30,21 @@ export interface MacroSnapshotOutput {
 
 export const MACRO_DRY_RUN_BASELINE: Record<string, number> = {
   'global-pmi': 52.4,
-  'us-pmi': 53.7,
-  'us-cfnai': -0.06,
+  'us-pmi': 51.3,
+  'us-cfnai': -0.05,
   'sg-sipmm-pmi': 51.5,
   'us-core-pce': 3.3,
   'us-infl-impulse': 1.0,
-  'us-5y5y': 2.12,
+  'us-5y5y': 2.11,
   'sg-core-cpi': 1.5,
   'sp500-ntm-eps': 16.8,
   'sp500-eps-rev': 4.2,
   'sp500-op-margin': 13.4,
   'apxj-eps-rev': -0.4,
-  'us-10y-real': 2.78,
-  'broad-usd': 124.6,
-  'us-hy-oas': 376,
-  'sg-sora': 1.43,
+  'us-10y-real': 2.77,
+  'broad-usd': 125.2,
+  'us-hy-oas': 391,
+  'sg-sora': 1.48,
 };
 
 export async function buildMacroSnapshot(options: {
@@ -56,10 +56,10 @@ export async function buildMacroSnapshot(options: {
 
   if (dryRun) {
     return {
-      asOf: '2026-12-11',
+      asOf: '2026-12-16',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 11, 2026 Level + Impulse 16-indicator baseline template)',
+        mode: 'dry-run (Dec 16, 2026 Level + Impulse 16-indicator baseline template)',
       },
       indicators: { ...MACRO_DRY_RUN_BASELINE },
       notes: [

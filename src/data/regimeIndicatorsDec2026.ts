@@ -16,7 +16,7 @@ export interface MacroIndicatorDef {
   signed?: boolean;
   /** Standardization scale: linear (default) or log-normal for right-skewed spreads */
   scale: IndicatorScale;
-  /** Observed baseline reading as of Dec 5, 2026 */
+  /** Observed baseline reading for current snapshot */
   currentValue: number;
   /** Historical reading 3 years ago (Dec 2023) */
   threeYearAgoValue: number;
@@ -60,7 +60,7 @@ export interface HistoricalRegimeAnchor {
 
 /**
  * 16 institutional macro, inflation (Level + Impulse), corporate earnings, and liquidity indicators
- * anchored to Late 2026 / Dec 5, 2026 (SGD Multi-Asset CIO Lens).
+ * anchored to the current Late 2026 baseline (SGD Multi-Asset CIO Lens).
  *
  * Calibrated so:
  * - Growth PMIs center on the literal 50.0 expansion/contraction threshold (with CFNAI at 0.00).
@@ -102,7 +102,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'pts',
     decimals: 1,
     scale: 'linear',
-    currentValue: 53.7,
+    currentValue: 51.3,
     threeYearAgoValue: 50.9,
     mean10Y: 50.0,
     std10Y: 3.5,
@@ -114,7 +114,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.1,
     source: 'S&P Global',
     seriesCode: 'SPG_US_COMP_PMI',
-    asOf: 'Nov 2026',
+    asOf: 'Dec 2026 (Flash)',
   },
   {
     id: 'us-cfnai',

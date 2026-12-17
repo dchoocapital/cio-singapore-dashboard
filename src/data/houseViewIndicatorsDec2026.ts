@@ -28,7 +28,7 @@ export interface HouseViewIndicatorDef {
   evalUnit?: HouseViewUnit;
   evalDecimals?: number;
   evalSigned?: boolean;
-  /** Observed Dec 5, 2026 baseline input value */
+  /** Observed baseline input value for current snapshot */
   currentValue: number;
   /** Structural cycle mean / median (in evaluated metric units) */
   mean10Y: number;
@@ -48,7 +48,7 @@ export interface HouseViewIndicatorDef {
 
 /**
  * 32 editable observable asset-level market indicators (+ 4 live-derived companions:
- * US ERP, SG APAC/Macro Earnings Cycle, SG 10Y Real Yield, PC Illiquidity Premium) anchored to Dec 5, 2026.
+ * US ERP, SG APAC/Macro Earnings Cycle, SG 10Y Real Yield, PC Illiquidity Premium).
  * Powers Pillar 3's bottom-up F (Carry/Earnings), V (Valuation), and T (Trend & Momentum)
  * engines with zero yield/carry or valuation double-counting.
  */
@@ -570,7 +570,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     unit: '%',
     decimals: 2,
     signed: true,
-    currentValue: 0.99,
+    currentValue: 0.91,
     mean10Y: 1.35,
     std10Y: 1.0,
     polarity: 1,
@@ -580,7 +580,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 0.05,
     source: 'RBA / ABS',
     seriesCode: 'RBA:ACGB10Y_REAL',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
   {
     id: 'au10y-3m-chg',
@@ -603,7 +603,7 @@ export const HOUSE_VIEW_INDICATORS: HouseViewIndicatorDef[] = [
     step: 2,
     source: 'RBA / Bloomberg',
     seriesCode: 'RBA:ACGB10Y_3M',
-    asOf: 'Dec 11, 2026',
+    asOf: 'Dec 16, 2026',
   },
 
   // ── 8. Investment Grade Credit (cr-ig) ──

@@ -13,7 +13,7 @@ description: Domain standards, quantitative model formulas, executive visual tok
   - `components/` (individual sub-section cards that can render standalone or inside the pillar)
   - `index.tsx` (pillar container assembling its sub-sections)
 - **Sub-Section Granularity:** Users must be able to view (a) the full Executive Board, (b) a single Pillar, or (c) toggle individual sub-sections within a pillar (e.g., Quadrant Chart vs. Sub-Score Bars; Crisis Meter vs. Risk-On Matrix).
-- **SGD Base Investor Lens:** Every foreign fixed income and private credit yield must display both Local Unhedged Yield and **SGD-Hedged Yield** benchmarked in bps against **SG 10Y SGS (2.13%)**.
+- **SGD Base Investor Lens:** Every foreign fixed income and private credit yield must display both Local Unhedged Yield and **SGD-Hedged Yield** benchmarked in bps against **SG 10Y SGS (2.14%)**.
 
 ## 2. Visual & Typography Tokens (Executive Style)
 - **Header:** `bg-slate-950 text-white border-b-2 border-red-600 sticky top-0`
@@ -60,10 +60,10 @@ description: Domain standards, quantitative model formulas, executive visual tok
 - **Probability-Weighted Expected Return Tree:** Enforce `p_base + p_upside + p_downside = 100%` (auto-rebalance remaining weights when one slider moves).
 - Compute `E[R_i] = sum(p_s * R_{i,s})` for each asset class and emit a live scenario delta badge into Pillar 3 whenever downside stress changes an asset's expected return sign.
 
-## 4. Baseline Market Data Parity (Dec 16, 2026)
-Seed `src/data/baselineDec2026.ts` and companion `src/data/*Dec2026.ts` snapshots with verified Dec 16, 2026 market closes (post-Dec 10 FOMC +25 bps hike to 4.00–4.25% and Dec 8 RBA hold at 4.85%):
-- **Anchors:** US 10Y `4.90%`, SG 10Y SGS `2.13%`, AU 10Y ACGB `4.71%`, USD/SGD `1.3001`, AUD/SGD `0.8359`, O/N SOFR `4.20%`, 3M SORA `1.48%`, RBA `4.85%`, S&P 500 `6,974.08 (16.6x)`, MSCI APxJ `797.11`, SG STI `4,754.80`, VIX `23.77`, US HY OAS `391 bps`, NY Fed Rec `0.8%`, 10Y Real TIPS `2.77%`, Gold `$3,638.80`, US Core PCE `3.3%`, SG MAS Core CPI `1.5%`, US Flash PMI `51.3`.
-- **10 Core Assets:** US Equities, Asia ex-Japan Equities, China Equities, Singapore Equities, US Long-Term Gov Rates (`4.90%`), SG Long-Term Gov Rates (`2.13%`), AU Long-Term Gov Rates (`4.71%`), IG Credit (`5.86%`, OAS `103 bps`), HY Credit (`8.57%`, OAS `391 bps`), Senior Direct Lending (`9.50%` floating 1Y SOFR+500 bps, ICR `1.78x`).
+## 4. Baseline Market Data Parity (Dec 17, 2026)
+Seed `src/data/baselineDec2026.ts` and companion `src/data/*Dec2026.ts` snapshots with verified Dec 17, 2026 market closes (post-Dec 10 FOMC +25 bps hike to 4.00–4.25% and Dec 8 RBA hold at 4.85%):
+- **Anchors:** US 10Y `4.99%`, SG 10Y SGS `2.14%`, AU 10Y ACGB `4.81%`, USD/SGD `1.3028`, AUD/SGD `0.8398`, O/N SOFR `4.20%`, 3M SORA `1.48%`, RBA `4.85%`, S&P 500 `7,196.60 (17.1x)`, MSCI APxJ `814.77`, SG STI `4,687.85`, VIX `20.38`, US HY OAS `389 bps`, NY Fed Rec `0.8%`, 10Y Real TIPS `2.84%`, Gold `$3,713.30`, US Core PCE `3.3%`, SG MAS Core CPI `1.5%`, US Flash PMI `51.3`.
+- **10 Core Assets:** US Equities, Asia ex-Japan Equities, China Equities, Singapore Equities, US Long-Term Gov Rates (`4.99%`), SG Long-Term Gov Rates (`2.14%`), AU Long-Term Gov Rates (`4.81%`), IG Credit (`5.91%`, OAS `104 bps`), HY Credit (`8.60%`, OAS `389 bps`), Senior Direct Lending (`9.55%` floating 1Y SOFR+500 bps, ICR `1.78x`).
 - **Automated Refresh Pipeline:** `npm run refresh:all` (or `--dry-run`) synchronizes FRED, Yahoo Finance, MAS Open Data, SingStat, and `scripts/manualMarketInputs.json` across all 5 `src/data/*Dec2026.ts` files with cross-file & script parity enforced by `src/tests/marketDataParity.test.ts` (see `docs/MARKET_DATA_UPDATE_PLAN.md` for the full repeatable runbook).
 
 ## 5. Verification Gate

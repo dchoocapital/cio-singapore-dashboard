@@ -233,7 +233,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.02,
     source: 'FRED',
     seriesCode: 'FRED:T5YIFR',
-    asOf: 'Dec 16, 2026',
+    asOf: 'Dec 17, 2026',
   },
   {
     id: 'sg-core-cpi',
@@ -366,7 +366,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: '%',
     decimals: 2,
     scale: 'linear',
-    currentValue: 2.77,
+    currentValue: 2.84,
     threeYearAgoValue: 1.72,
     mean10Y: 1.25,
     std10Y: 1.0,
@@ -378,7 +378,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.05,
     source: 'FRED',
     seriesCode: 'FRED:DFII10',
-    asOf: 'Dec 16, 2026',
+    asOf: 'Dec 17, 2026',
   },
   {
     id: 'broad-usd',
@@ -389,7 +389,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'idx',
     decimals: 1,
     scale: 'linear',
-    currentValue: 125.2,
+    currentValue: 124.6,
     threeYearAgoValue: 119.8,
     mean10Y: 115.0,
     std10Y: 7.0,
@@ -401,7 +401,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.5,
     source: 'Federal Reserve / FRED',
     seriesCode: 'FRED:DTWEXBGS',
-    asOf: 'Dec 16, 2026',
+    asOf: 'Dec 17, 2026',
   },
   {
     id: 'us-hy-oas',
@@ -412,7 +412,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     unit: 'bps',
     decimals: 0,
     scale: 'log',
-    currentValue: 391,
+    currentValue: 389,
     threeYearAgoValue: 334,
     mean10Y: 420,
     std10Y: 0.35,
@@ -424,7 +424,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 5,
     source: 'ICE BofA / FRED',
     seriesCode: 'FRED:BAMLH0A0HYM2',
-    asOf: 'Dec 16, 2026',
+    asOf: 'Dec 17, 2026',
   },
   {
     id: 'sg-sora',
@@ -447,7 +447,7 @@ export const REGIME_INDICATORS: MacroIndicatorDef[] = [
     step: 0.05,
     source: 'MAS Open Data',
     seriesCode: 'MAS:SORA_3M',
-    asOf: 'Dec 16, 2026',
+    asOf: 'Dec 17, 2026',
   },
 ];
 

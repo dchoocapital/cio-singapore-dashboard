@@ -32,21 +32,21 @@ export interface RiskSnapshotOutput {
 }
 
 export const RISK_DRY_RUN_BASELINE: Record<string, number> = {
-  vix: 23.77,
-  'vix-term': 0.97,
-  move: 86.6,
-  'us-hy-oas': 391,
-  'asia-hy-oas': 442,
+  vix: 20.38,
+  'vix-term': 0.89,
+  move: 87.5,
+  'us-hy-oas': 389,
+  'asia-hy-oas': 428,
   'usd-sgd-funding': 15,
-  'spx-200d': -5.4,
-  'cyclical-def': -12.0,
-  'apxj-200d': -12.3,
-  'sti-200d': -9.6,
-  'hy-oas-3m': 121,
-  'copper-3m': -20.7,
-  'aud-jpy-3m': -6.4,
-  'dxy-3m': 5.2,
-  'gold-200d': -15.9,
+  'spx-200d': -2.4,
+  'cyclical-def': -8.0,
+  'apxj-200d': -10.4,
+  'sti-200d': -10.9,
+  'hy-oas-3m': 119,
+  'copper-3m': -16.7,
+  'aud-jpy-3m': -5.7,
+  'dxy-3m': 4.7,
+  'gold-200d': -14.2,
 };
 
 export async function buildRiskSnapshot(options: {
@@ -58,10 +58,10 @@ export async function buildRiskSnapshot(options: {
 
   if (dryRun) {
     return {
-      asOf: '2026-12-16',
+      asOf: '2026-12-17',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 16, 2026 Pillar 2 Stress + ex-Gold RORO 15-indicator baseline template)',
+        mode: 'dry-run (Dec 17, 2026 Pillar 2 Stress + ex-Gold RORO 15-indicator baseline template)',
       },
       indicators: { ...RISK_DRY_RUN_BASELINE },
       notes: [

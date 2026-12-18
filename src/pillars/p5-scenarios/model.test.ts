@@ -121,10 +121,10 @@ describe('Pillar 5 — 6-12M Forward Risk Scenarios Model', () => {
     expect(upsideMetrics['test-neg-base'].signFlipDirection).toBe('negative-to-positive');
   });
 
-  it('annotates explicit SGD currencyBasis and preserves Dec 16 baseline parity with live fxState', () => {
+  it('annotates explicit SGD currencyBasis and preserves Dec 17 baseline parity with live fxState', () => {
     const baselineFx = computeFxHedgeState(DEFAULT_FX);
-    expect(BASELINE_1Y_USD_CIP_PCT).toBeCloseTo(-2.7081, 4);
-    expect(BASELINE_1Y_AUD_CIP_PCT).toBeCloseTo(-2.8822, 4);
+    expect(BASELINE_1Y_USD_CIP_PCT).toBeCloseTo(-2.7547, 4);
+    expect(BASELINE_1Y_AUD_CIP_PCT).toBeCloseTo(-2.9008, 4);
 
     const withoutFx = computeScenarioMetrics(BASELINE_ASSETS, DEFAULT_SCENARIO_PROBS);
     const withBaselineFx = computeScenarioMetrics(

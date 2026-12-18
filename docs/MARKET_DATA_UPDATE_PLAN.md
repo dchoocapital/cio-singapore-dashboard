@@ -1,7 +1,7 @@
 # Market Data Update Plan & Repeatable Refresh Runbook
 
 > **Dashboard:** Singapore Multi-Asset CIO House View Dashboard (`cio-singapore-dashboard`)  
-> **Current Verified Baseline:** **Dec 16, 2026** (`2026-12-16`)  
+> **Current Verified Baseline:** **Dec 17, 2026** (`2026-12-17`)  
 > **Parity Enforcement:** 25 Automated Cross-File & Script Invariants (`src/tests/marketDataParity.test.ts`)
 
 This document is the authoritative, repeatable runbook for refreshing all **~85 market data points** across the 5 dashboard pillars, ingestion scripts, domain documentation, and test suites—with zero shadow hardcodes and zero cross-file drift.

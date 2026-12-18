@@ -101,7 +101,7 @@ describe('Pillar 1 — Macro & Micro Regime Model (Level + Impulse Structural En
     expect(out.macroGrowthScore).toBe(74);
     expect(out.inflationPolicyScore).toBe(29);
     expect(out.microEarningsScore).toBe(82);
-    expect(out.liquidityRealRatesScore).toBe(21);
+    expect(out.liquidityRealRatesScore).toBe(22);
     expect(out.inflationPressureY).toBe(71);
     expect(out.activeRegime).toBe('Reflation / Late-Cycle');
     expect(out.isBorderline).toBe(false);

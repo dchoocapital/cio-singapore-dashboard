@@ -57,10 +57,10 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
 
   it('propagates Pillar 4 4B OIS & basis edits to Pillar 2A Funding Stress, Carry Watch, and Pillar 3 floating/hedged yields', () => {
     const baseDerived = deriveCioModels(useCioStore.getState());
-    // Live Dec 16, 2026 Market OIS 1Y baseline: SOFR 4.50%, SORA 1.82%, basis -15 bps -> -2.7081% (-352 pips)
-    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7081, 3);
+    // Live Dec 17, 2026 Market OIS 1Y baseline: SOFR 4.55%, SORA 1.82%, basis -15 bps -> -2.7547% (-359 pips)
+    expect(baseDerived.fxState.usdSgd.exactReturnPct).toBeCloseTo(-2.7547, 3);
     expect(baseDerived.crisis.score).toBe(BASELINE_CRISIS_SCORE);
-    expect(baseDerived.crisis.score).toBe(25);
+    expect(baseDerived.crisis.score).toBe(19);
     expect(baseDerived.crisis.band).toBe('Low Stress');
     expect(baseDerived.roro.score).toBe(BASELINE_RORO_SCORE);
     expect(baseDerived.regime.liquidityRealRatesScore).toBe(BASELINE_LIQUIDITY_SCORE);
@@ -87,7 +87,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     // Pillar 3 US IG Credit exact multiplicative SGD-hedged yield & bps pickup recalculate live
     const updatedIg = updated.houseViewRows.find((r) => r.asset.id === 'cr-ig')!;
     const expectedIgHedged =
-      ((1 + 0.0586) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
+      ((1 + 0.0591) * (1 + updated.fxState.usdSgd.exactReturnPct / 100) - 1) * 100;
     expect(updatedIg.hedgedYield!.hedgedYieldPct).toBeCloseTo(expectedIgHedged, 4);
     expect(updatedIg.hedgedYield!.pickupVsSg10yBps).toBeLessThan(0);
     expect(updatedIg.hedgedYield!.beatsSg10y).toBe(false);
@@ -117,7 +117,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(afterFedCut.fxState.spotSofrPct).toBeCloseTo(3.69, 2);
     expect(afterFedCut.fxState.spotSoraPct).toBeCloseTo(1.42, 2);
     const fedCutPc = afterFedCut.houseViewRows.find((r) => r.asset.id === 'pc-sdl')!;
-    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(9.0, 2); // 1Y SOFR 4.00% + 500 bps
+    expect(fedCutPc.effectiveLocalYield).toBeCloseTo(9.05, 2); // 1Y SOFR 4.05% + 500 bps
     const p1Sora = afterFedCut.regime.subScores
       .find((s) => s.id === 'liquidityRealRates')!
       .indicators.find((i) => i.def.id === 'sg-sora')!;
@@ -293,14 +293,14 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
       state.activeRiskEpisodeId
     );
     expect(md).toContain('**US Equities** — Tactical: Strong OW (CIO Override vs. Model');
-    expect(md).toContain('Snapshot As Of: Dec 16, 2026');
+    expect(md).toContain('Snapshot As Of: Dec 17, 2026');
     expect(md).toContain('Ref SOFR 5.76%');
     expect(md).toContain('-4.16% p.a.');
     expect(md).toContain('MAS S$NEER Band & Dynamic Hedge Policy:');
     expect(md).toContain('10Y FX Roll-Risk Disclosure:');
     expect(md).toContain('Portfolio Active-Tilt Balance:');
     expect(md).toContain('[SIGN FLIP]');
-    expect(md).toContain('[2.13% SGD Base Benchmark]');
+    expect(md).toContain('[2.14% SGD Base Benchmark]');
     expect(md).toContain('12M E[R] Currency Basis Footnote:');
     expect(md).toContain('## 5. Conviction Audit Log (1 recorded event)');
     expect(md).toContain('**Downside Risk (75%)');
@@ -395,7 +395,7 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     expect(shocked.fxState.oisOverrideCount).toBe(2);
     // 1M & 3M USD OIS remain untouched when only sofr-1y is overridden
     expect(shocked.fxState.usdSgd.tenor).toBe('3M');
-    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.31, 4);
+    expect(shocked.fxState.usdSgd.foreignRatePct).toBeCloseTo(4.32, 4);
     expect(shocked.fxState.usdExecution.recommendation).toBe('Roll 3M Forward');
     expect(shocked.fxState.audExecution.recommendation).toBe('Roll 3M Forward');
 
@@ -437,9 +437,9 @@ describe('Cross-Pillar Integration (Zustand Store + Derived Models + CIO Brief)'
     const baseMatrix = deriveCioModels(store).riskMatrix;
     const baseUs = baseMatrix.find((r) => r.id === 'mx-us')!;
     const baseGov = baseMatrix.find((r) => r.id === 'mx-gov')!;
-    expect(baseUs.valuationLabel).toContain('16.6x');
+    expect(baseUs.valuationLabel).toContain('17.1x');
     expect(baseUs.valuationBucket).toBe('Cheap');
-    expect(baseGov.valuationLabel).toContain('2.77%');
+    expect(baseGov.valuationLabel).toContain('2.84%');
     expect(baseGov.valuationBucket).toBe('Cheap');
 
     // Push US Fwd P/E to rich 23.5x in Pillar 3 and US 10Y Real TIPS down to 0.40% in Pillar 1

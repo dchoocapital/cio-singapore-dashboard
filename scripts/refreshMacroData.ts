@@ -41,9 +41,9 @@ export const MACRO_DRY_RUN_BASELINE: Record<string, number> = {
   'sp500-eps-rev': 4.2,
   'sp500-op-margin': 13.4,
   'apxj-eps-rev': -0.4,
-  'us-10y-real': 2.77,
-  'broad-usd': 125.2,
-  'us-hy-oas': 391,
+  'us-10y-real': 2.84,
+  'broad-usd': 124.6,
+  'us-hy-oas': 389,
   'sg-sora': 1.48,
 };
 
@@ -56,10 +56,10 @@ export async function buildMacroSnapshot(options: {
 
   if (dryRun) {
     return {
-      asOf: '2026-12-16',
+      asOf: '2026-12-17',
       fetchedAt: new Date().toISOString(),
       sources: {
-        mode: 'dry-run (Dec 16, 2026 Level + Impulse 16-indicator baseline template)',
+        mode: 'dry-run (Dec 17, 2026 Level + Impulse 16-indicator baseline template)',
       },
       indicators: { ...MACRO_DRY_RUN_BASELINE },
       notes: [

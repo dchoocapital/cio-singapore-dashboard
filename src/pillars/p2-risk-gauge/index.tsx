@@ -204,7 +204,11 @@ export function Pillar2RiskGauge({
       {(subView === 'all' || subView === 'roro') && <RoroAppetiteCard roro={roro} />}
 
       {(subView === 'all' || subView === 'matrix') && (
-        <RiskOnMatrixCard rows={riskMatrix} isSystemicCrisis={crisis.score >= 66} />
+        <RiskOnMatrixCard
+          rows={riskMatrix}
+          stressBand={crisis.band}
+          isSystemicCrisis={crisis.score >= 66}
+        />
       )}
     </div>
   );

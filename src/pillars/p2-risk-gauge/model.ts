@@ -2,8 +2,11 @@ import {
   BASELINE_ANCHORS,
   DEFAULT_FX,
   RISK_MATRIX_SEEDS,
+  type MatrixAssetClass,
   type RiskMatrixSeed,
 } from '../../data/baselineDec2026';
+
+export type { MatrixAssetClass };
 import {
   ALL_RISK_INDICATORS,
   DEFAULT_RISK_INDICATOR_VALUES,
@@ -171,9 +174,27 @@ export interface RiskPostureOutput {
   guidance: string;
 }
 
+export const ASSET_CLASS_LABELS: Record<MatrixAssetClass, string> = {
+  'equity-growth': 'DM/EM Equity',
+  'equity-defensive': 'Div. Equity',
+  'credit-hy': 'HY Credit',
+  'sovereign-rates': 'Gov Rates',
+  'safe-haven': 'Safe Haven',
+};
+
+export interface MatrixSignalContext {
+  stressBand: StressBand;
+  isRatesVolShock?: boolean;
+  isGoldLiquidation?: boolean;
+  isGoldFiscalDecoupling?: boolean;
+}
+
 export interface RiskMatrixRow {
   id: string;
   sleeve: string;
+  assetClass: MatrixAssetClass;
+  assetClassLabel: string;
+  stressBand: StressBand;
   trendLabel: string;
   trendScore: 'positive' | 'mixed' | 'negative';
   valuationLabel: string;
@@ -182,6 +203,7 @@ export interface RiskMatrixRow {
   signal: string;
   signalTone: 'emerald' | 'amber' | 'blue' | 'slate' | 'rose';
   crisisOverridden: boolean;
+  rationale: string;
 }
 
 export interface EvaluatedRiskEpisode {
@@ -753,88 +775,725 @@ export function classifyValuationBucket(percentile: number): ValuationBucket {
   return 'Rich';
 }
 
+export function resolveMatrixAssetClass(seed: RiskMatrixSeed): MatrixAssetClass {
+  if (seed.assetClass) return seed.assetClass;
+  if (seed.isSafeHaven || seed.id === 'mx-gold') return 'safe-haven';
+  if (seed.id === 'mx-gov') return 'sovereign-rates';
+  if (seed.id === 'mx-hy') return 'credit-hy';
+  if (seed.id === 'mx-sg') return 'equity-defensive';
+  return 'equity-growth';
+}
+
 export function deriveMatrixSignal(
   seed: RiskMatrixSeed,
-  isSystemicCrisis = false,
-  isRatesVolShock = false,
-  isGoldLiquidation = false
+  contextOrCrisis: MatrixSignalContext | boolean = false,
+  isRatesVolShockArg = false,
+  isGoldLiquidationArg = false
 ): {
   signal: string;
   signalTone: RiskMatrixRow['signalTone'];
   crisisOverridden: boolean;
+  rationale: string;
 } {
   const bucket = classifyValuationBucket(seed.valuationPercentile);
+  const assetClass = resolveMatrixAssetClass(seed);
+  const stressBand: StressBand =
+    typeof contextOrCrisis === 'boolean'
+      ? contextOrCrisis
+        ? 'Systemic Crisis'
+        : 'Low Stress'
+      : contextOrCrisis.stressBand;
+  const isRatesVolShock =
+    typeof contextOrCrisis === 'boolean'
+      ? isRatesVolShockArg
+      : Boolean(contextOrCrisis.isRatesVolShock);
+  const isGoldLiquidation =
+    typeof contextOrCrisis === 'boolean'
+      ? isGoldLiquidationArg
+      : Boolean(contextOrCrisis.isGoldLiquidation);
+  const isGoldFiscalDecoupling =
+    typeof contextOrCrisis === 'boolean'
+      ? false
+      : Boolean(contextOrCrisis.isGoldFiscalDecoupling);
 
-  if (seed.isSafeHaven) {
-    if (isSystemicCrisis) {
+  // 1. Safe Haven (Gold)
+  if (assetClass === 'safe-haven') {
+    if (stressBand === 'Systemic Crisis') {
       if (isGoldLiquidation) {
         return {
           signal: 'Liquidation / Watch',
           signalTone: 'amber',
           crisisOverridden: true,
+          rationale:
+            'Systemic Crisis with forced cash-raising bullion selloff; wait for liquidation to clear before adding ballast.',
         };
       }
-      return { signal: 'Crisis Ballast', signalTone: 'emerald', crisisOverridden: true };
+      return {
+        signal: 'Crisis Ballast',
+        signalTone: 'emerald',
+        crisisOverridden: true,
+        rationale:
+          'Systemic Crisis stress regime; gold serves as primary non-credit safe-haven portfolio ballast.',
+      };
+    }
+
+    if (stressBand === 'Policy Watch') {
+      if (isGoldLiquidation) {
+        return {
+          signal: 'Liquidation Watch',
+          signalTone: 'amber',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with sharp bullion drawdown; monitor real-rate shock before adding safe-haven exposure.',
+        };
+      }
+      if (isRatesVolShock) {
+        return {
+          signal: 'Inflation Ballast',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch under sovereign rate volatility; gold hedges stock-bond correlation breakdown.',
+        };
+      }
+      if (seed.trendScore === 'positive') {
+        return {
+          signal: 'Add Safe-Haven',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with confirmed positive bullion trend; add safe-haven ballast against tail risk.',
+        };
+      }
+      return {
+        signal: 'Core Ballast',
+        signalTone: 'slate',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with neutral/mixed bullion trend; maintain core strategic hedge allocation.',
+      };
+    }
+
+    // Low Stress — safe-haven
+    if (isGoldLiquidation) {
+      return {
+        signal: 'Liquidation Watch',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low systemic stress but sharp bullion trend breakdown; watch for real-rate headwinds before adding.',
+      };
+    }
+    if (seed.trendScore === 'positive' && isGoldFiscalDecoupling) {
+      return {
+        signal: 'Geo / Fiscal Hedge',
+        signalTone: 'emerald',
+        crisisOverridden: false,
+        rationale:
+          'Bullion rallying alongside calm risk markets; signals structural fiscal or geopolitical reserve demand.',
+      };
     }
     if (seed.trendScore === 'positive') {
-      return { signal: 'Core Ballast', signalTone: 'emerald', crisisOverridden: false };
+      return {
+        signal: 'Core Ballast',
+        signalTone: 'emerald',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress backdrop with positive bullion momentum; retain as core portfolio tail-risk ballast.',
+      };
     }
-    return { signal: 'Hedge Hold', signalTone: 'slate', crisisOverridden: false };
+    if (seed.trendScore === 'mixed') {
+      return {
+        signal: 'Strategic Hedge',
+        signalTone: 'slate',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress backdrop with range-bound bullion trend; maintain baseline strategic hedge weight.',
+      };
+    }
+    return {
+      signal: 'Hedge Hold',
+      signalTone: 'slate',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress backdrop with soft bullion trend; hold core insurance without chasing weakness.',
+    };
   }
 
-  // Systemic Crisis Override Gate for non-safe-haven sleeves
-  if (isSystemicCrisis) {
-    if (seed.id === 'mx-gov') {
+  // 2. Sovereign Rates (Long Govies)
+  if (assetClass === 'sovereign-rates') {
+    if (stressBand === 'Systemic Crisis') {
       if (isRatesVolShock) {
         return {
           signal: 'Short Dur. / Cash',
           signalTone: 'amber',
           crisisOverridden: true,
+          rationale:
+            'Systemic Crisis with inflationary rate-volatility shock (MOVE >= 125); avoid long duration and hold SORA/cash.',
         };
       }
-      return { signal: 'Flight-to-Quality', signalTone: 'blue', crisisOverridden: true };
+      return {
+        signal: 'Flight-to-Quality',
+        signalTone: 'blue',
+        crisisOverridden: true,
+        rationale:
+          'Systemic Crisis deflationary/credit shock; high-grade sovereign duration acts as primary flight-to-quality hedge.',
+      };
     }
-    if (seed.trendScore === 'negative') {
-      return { signal: 'Risk-Off / Preserve', signalTone: 'rose', crisisOverridden: true };
+
+    if (stressBand === 'Policy Watch') {
+      if (isRatesVolShock) {
+        return {
+          signal: 'Short Dur. / Cash',
+          signalTone: 'amber',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch with severe rate-volatility shock (MOVE >= 125); stay defensive at the front end.',
+        };
+      }
+      if (bucket === 'Rich') {
+        return {
+          signal: 'Hold Hedge Dur.',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with rich real-yield pricing; hold existing duration ballast without adding aggressively.',
+        };
+      }
+      return {
+        signal: 'Add SGS / Belly',
+        signalTone: 'blue',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with attractive real yields and contained rate vol; add belly/SGS duration ballast.',
+      };
     }
-    return { signal: 'Crisis Caution', signalTone: 'rose', crisisOverridden: true };
-  }
 
-  // Even outside full Systemic Crisis, severe rates volatility (MOVE >= 125) guards against buying long duration
-  if (seed.id === 'mx-gov' && isRatesVolShock) {
-    return { signal: 'Short Dur. / Cash', signalTone: 'amber', crisisOverridden: false };
-  }
-
-  if (seed.trendScore === 'positive') {
+    // Low Stress — sovereign-rates
+    if (isRatesVolShock) {
+      return {
+        signal: 'Short Dur. / Cash',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Severe bond volatility (MOVE >= 125) in an inflationary backdrop; avoid extending duration.',
+      };
+    }
+    if (seed.trendScore === 'positive') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Add Duration',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with positive bond trend and cheap real yields; extend sovereign duration.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Constructive Dur.',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with positive bond trend and fair real yields; maintain constructive duration tilt.',
+        };
+      return {
+        signal: 'Neutral Duration',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with positive bond trend but rich real-yield valuation; keep duration neutral.',
+      };
+    }
+    if (seed.trendScore === 'mixed') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Accumulate / SG',
+          signalTone: 'blue',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with stabilizing rates vol and cheap real yields; accumulate belly/SG 10Y SGS carry.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Defensive Carry',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with mixed rates momentum and fair real yields; clip sovereign carry.',
+        };
+      return {
+        signal: 'Cautious Dur.',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with mixed rates momentum and rich valuation; stay cautious on long duration.',
+      };
+    }
+    // negative trend in Low Stress
     if (bucket === 'Cheap')
-      return { signal: 'Constructive', signalTone: 'emerald', crisisOverridden: false };
+      return {
+        signal: 'Favor Belly / SG',
+        signalTone: 'blue',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with pressured bond trend but cheap real yields; favor curve belly and unhedged SG 10Y SGS.',
+      };
     if (bucket === 'Fair')
-      return { signal: 'Risk-On', signalTone: 'emerald', crisisOverridden: false };
+      return {
+        signal: 'Underweight Dur.',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with negative bond trend and fair valuation; underweight long-end duration.',
+      };
     return {
-      signal: 'Neutral / Selective',
-      signalTone: 'amber',
+      signal: 'Avoid Long Dur.',
+      signalTone: 'rose',
       crisisOverridden: false,
+      rationale:
+        'Low Stress with negative bond trend and rich real-yield pricing; avoid long duration.',
     };
   }
 
+  // 3. High Yield Credit
+  if (assetClass === 'credit-hy') {
+    if (stressBand === 'Systemic Crisis') {
+      if (seed.trendScore === 'negative') {
+        return {
+          signal: 'Exit HY / Up to IG',
+          signalTone: 'rose',
+          crisisOverridden: true,
+          rationale:
+            'Systemic Crisis with widening credit spreads; exit lower-tier HY risk and rotate up to IG/cash.',
+        };
+      }
+      if (bucket === 'Cheap') {
+        return {
+          signal: 'Distressed Watch / IG',
+          signalTone: 'amber',
+          crisisOverridden: true,
+          rationale:
+            'Systemic Crisis with wide HY spreads; await liquidity backstop before entering and favor IG quality.',
+        };
+      }
+      return {
+        signal: 'Avoid Spread Risk',
+        signalTone: 'rose',
+        crisisOverridden: true,
+        rationale:
+          'Systemic Crisis without cheap spread cushion; avoid high-yield spread duration.',
+      };
+    }
+
+    if (stressBand === 'Policy Watch') {
+      if (seed.trendScore === 'negative') {
+        return {
+          signal: 'De-Risk HY / IG',
+          signalTone: 'rose',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with widening spread momentum; de-risk HY toward Investment Grade credit.',
+        };
+      }
+      if (seed.trendScore === 'positive') {
+        if (bucket === 'Cheap') {
+          return {
+            signal: 'Tactical BB Carry',
+            signalTone: 'emerald',
+            crisisOverridden: false,
+            rationale:
+              'Policy Watch stress with tightening spreads and wide OAS cushion; favor higher-quality BB carry.',
+          };
+        }
+        return {
+          signal: 'Up-in-Quality (IG)',
+          signalTone: 'amber',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with tight HY spreads; upgrade credit quality toward IG.',
+        };
+      }
+      if (bucket === 'Cheap') {
+        return {
+          signal: 'Selective IG / BB',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with mixed spread trend and cheap OAS; stay selective in BB/IG.',
+        };
+      }
+      return {
+        signal: 'Trim HY / Favor IG',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with insufficient spread cushion; trim HY and rotate into IG.',
+      };
+    }
+
+    // Low Stress — credit-hy
+    if (seed.trendScore === 'positive') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Overweight Carry',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with tightening spreads and wide OAS cushion; overweight HY credit carry.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Constructive Carry',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with tightening spreads and fair OAS; constructive on HY income carry.',
+        };
+      return {
+        signal: 'Clip Carry / BB Tilt',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with tightening spreads but rich/tight OAS; clip carry with a BB quality tilt.',
+      };
+    }
+    if (seed.trendScore === 'mixed') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Selective BB Carry',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with stable spreads and wide OAS cushion; add selective BB carry.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Neutral Carry',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with stable spreads and fair OAS valuation; hold neutral HY carry.',
+        };
+      return {
+        signal: 'Up-in-Quality (IG)',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with stable spreads but rich/tight OAS; favor Investment Grade carry over HY.',
+      };
+    }
+    // negative trend in Low Stress
+    if (bucket === 'Cheap')
+      return {
+        signal: 'Wait Spread Peak',
+        signalTone: 'blue',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with widening spreads despite cheap OAS; wait for spread widening to peak before adding.',
+      };
+    if (bucket === 'Fair')
+      return {
+        signal: 'Up-in-Quality (IG)',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with widening HY spreads and fair valuation; upgrade into IG carry.',
+      };
+    return {
+      signal: 'Avoid Spread Risk',
+      signalTone: 'rose',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with widening HY spreads from tight/rich levels; avoid spread compression risk.',
+    };
+  }
+
+  // 4. Defensive / Dividend Equities (SG STI)
+  if (assetClass === 'equity-defensive') {
+    if (stressBand === 'Systemic Crisis') {
+      if (seed.trendScore === 'negative') {
+        return {
+          signal: 'Defensive / Cash',
+          signalTone: 'rose',
+          crisisOverridden: true,
+          rationale:
+            'Systemic Crisis with negative equity trend; prioritize SGD cash and SGS preservation over dividend beta.',
+        };
+      }
+      return {
+        signal: 'Crisis Caution',
+        signalTone: 'rose',
+        crisisOverridden: true,
+        rationale:
+          'Systemic Crisis regime; cap equity exposure despite dividend yield buffer.',
+      };
+    }
+
+    if (stressBand === 'Policy Watch') {
+      if (seed.trendScore === 'negative') {
+        if (bucket === 'Cheap') {
+          return {
+            signal: 'Defensive Watch',
+            signalTone: 'amber',
+            crisisOverridden: false,
+            rationale:
+              'Policy Watch stress with negative trend and cheap dividend valuation; watch for trend stabilization.',
+          };
+        }
+        return {
+          signal: 'Rotate to SGS',
+          signalTone: 'rose',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with negative trend and non-cheap valuation; rotate into SG 10Y SGS.',
+        };
+      }
+      if (bucket === 'Rich') {
+        return {
+          signal: 'Trim / Favor SGS',
+          signalTone: 'amber',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with rich defensive equity multiples; trim into sovereign SGS carry.',
+        };
+      }
+      return {
+        signal: 'Income Ballast',
+        signalTone: 'slate',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with supportive trend and valuation cushion; retain as defensive dividend ballast.',
+      };
+    }
+
+    // Low Stress — equity-defensive
+    if (seed.trendScore === 'positive') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Overweight Income',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with positive trend and cheap dividend valuation; overweight income equities.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Core Income OW',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with positive trend and fair valuation; hold core income overweight.',
+        };
+      return {
+        signal: 'Clip Div. / Neutral',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with positive trend but rich valuation; clip dividends at neutral weight.',
+      };
+    }
+    if (seed.trendScore === 'mixed') {
+      if (bucket === 'Cheap')
+        return {
+          signal: 'Accumulate Yield',
+          signalTone: 'emerald',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with consolidating trend and cheap valuation; accumulate defensive yield.',
+        };
+      if (bucket === 'Fair')
+        return {
+          signal: 'Defensive Carry',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Low Stress with consolidating trend and fair dividend buffer; hold for defensive carry.',
+        };
+      return {
+        signal: 'Hold / Neutral',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with consolidating trend and rich valuation; stay neutral.',
+      };
+    }
+    // negative trend in Low Stress
+    if (bucket === 'Cheap')
+      return {
+        signal: 'Value Div. Watch',
+        signalTone: 'blue',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with soft price trend but cheap dividend valuation; wait for momentum turn.',
+      };
+    if (bucket === 'Fair')
+      return {
+        signal: 'Hold Div. Cushion',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with soft price trend cushioned by fair bank/REIT dividend yield.',
+      };
+    return {
+      signal: 'Underweight',
+      signalTone: 'rose',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with negative trend and rich multiple; underweight defensive equities.',
+    };
+  }
+
+  // 5. Growth / Cyclical Equities (DM & EM/APAC)
+  if (stressBand === 'Systemic Crisis') {
+    if (seed.trendScore === 'negative') {
+      return {
+        signal: 'Risk-Off / Preserve',
+        signalTone: 'rose',
+        crisisOverridden: true,
+        rationale:
+          'Systemic Crisis with negative equity trend; cut cyclical beta and preserve capital.',
+      };
+    }
+    return {
+      signal: 'Crisis Caution / Hedge',
+      signalTone: 'rose',
+      crisisOverridden: true,
+      rationale:
+        'Systemic Crisis contagion active; cap cyclical equity risk and maintain tail hedges.',
+    };
+  }
+
+  if (stressBand === 'Policy Watch') {
+    if (seed.trendScore === 'positive') {
+      if (bucket === 'Rich') {
+        return {
+          signal: 'Trim Beta / Hedge',
+          signalTone: 'amber',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with rich multiples despite positive trend; trim beta and hedge tails.',
+        };
+      }
+      return {
+        signal: 'Quality Tilt / Hedge',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with positive equity trend; rotate toward quality balance sheets and add hedges.',
+      };
+    }
+    if (seed.trendScore === 'mixed') {
+      if (bucket === 'Cheap') {
+        return {
+          signal: 'Selective Quality',
+          signalTone: 'slate',
+          crisisOverridden: false,
+          rationale:
+            'Policy Watch stress with mixed momentum and cheap valuation; stay selective in quality names.',
+        };
+      }
+      return {
+        signal: 'Defensive UW',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with mixed momentum and non-cheap multiples; tilt defensively underweight.',
+      };
+    }
+    // negative trend in Policy Watch
+    if (bucket === 'Cheap') {
+      return {
+        signal: 'Patience / No Knife',
+        signalTone: 'amber',
+        crisisOverridden: false,
+        rationale:
+          'Policy Watch stress with negative trend despite cheap valuation; do not catch falling knives.',
+      };
+    }
+    return {
+      signal: 'Reduce Equity Beta',
+      signalTone: 'rose',
+      crisisOverridden: false,
+      rationale:
+        'Policy Watch stress with negative trend and uncompelling valuation; reduce cyclical equity beta.',
+    };
+  }
+
+  // Low Stress — equity-growth
+  if (seed.trendScore === 'positive') {
+    if (bucket === 'Cheap')
+      return {
+        signal: 'Overweight Beta',
+        signalTone: 'emerald',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with positive trend and cheap valuation; overweight cyclical equity beta.',
+      };
+    if (bucket === 'Fair')
+      return {
+        signal: 'Constructive Risk-On',
+        signalTone: 'emerald',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with positive trend and fair valuation; maintain constructive Risk-On stance.',
+      };
+    return {
+      signal: 'Selective / Trail Stops',
+      signalTone: 'amber',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with positive trend but rich valuation; stay selective and trail stops.',
+    };
+  }
   if (seed.trendScore === 'mixed') {
     if (bucket === 'Cheap')
       return {
         signal: 'Selective Risk-On',
         signalTone: 'emerald',
         crisisOverridden: false,
+        rationale:
+          'Low Stress with mixed momentum and cheap multiples; add selectively to quality growth.',
       };
     if (bucket === 'Fair')
-      return { signal: 'Defensive Carry', signalTone: 'slate', crisisOverridden: false };
-    return { signal: 'Cautious', signalTone: 'amber', crisisOverridden: false };
+      return {
+        signal: 'Neutral / Quality Tilt',
+        signalTone: 'slate',
+        crisisOverridden: false,
+        rationale:
+          'Low Stress with mixed momentum and fair valuation; hold neutral beta with quality tilt.',
+      };
+    return {
+      signal: 'Cautious / Trim Beta',
+      signalTone: 'amber',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with mixed momentum and rich multiples; trim extended cyclical beta.',
+    };
   }
-
-  // trendScore === 'negative'
+  // negative trend in Low Stress
   if (bucket === 'Cheap')
-    return { signal: 'Favor Belly / SG', signalTone: 'blue', crisisOverridden: false };
+    return {
+      signal: 'Value Watch / Wait',
+      signalTone: 'blue',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with negative trend and cheap valuation; keep on value watchlist until 200D trend stabilizes.',
+    };
   if (bucket === 'Fair')
-    return { signal: 'Underweight', signalTone: 'amber', crisisOverridden: false };
-  return { signal: 'Risk-Off', signalTone: 'rose', crisisOverridden: false };
+    return {
+      signal: 'Underweight Beta',
+      signalTone: 'amber',
+      crisisOverridden: false,
+      rationale:
+        'Low Stress with negative equity trend and fair valuation; stay underweight cyclical beta.',
+    };
+  return {
+    signal: 'Risk-Off / Avoid',
+    signalTone: 'rose',
+    crisisOverridden: false,
+    rationale:
+      'Low Stress with negative equity trend and rich valuation; avoid cyclical equity drawdown.',
+  };
 }
 
 function classifyTrendFromDelta(
@@ -863,7 +1522,6 @@ export function computeDynamicRiskMatrix(
   roro: RoroModelOutput,
   valuationContext: Pillar2ValuationContext = {}
 ): RiskMatrixRow[] {
-  const isCrisis = stress.score >= 66;
   const getVal = (id: string, fallback: number): number => {
     const found =
       roro.indicators.find((i) => i.def.id === id) ??
@@ -943,6 +1601,7 @@ export function computeDynamicRiskMatrix(
     {
       id: 'mx-us',
       sleeve: 'US Equities (S&P 500)',
+      assetClass: 'equity-growth',
       trendLabel: fmtPct(spx200d),
       trendScore: classifyTrendFromDelta(spx200d, 5.0, -2.0),
       valuationLabel: `${usFwdPe.toFixed(1)}x (${usValTag})`,
@@ -951,6 +1610,7 @@ export function computeDynamicRiskMatrix(
     {
       id: 'mx-asia',
       sleeve: 'Asia ex-Japan',
+      assetClass: 'equity-growth',
       trendLabel: fmtPct(apxj200d),
       trendScore: classifyTrendFromDelta(apxj200d, 4.0, -2.0),
       valuationLabel: `${asiaFwdPe.toFixed(1)}x (${asiaValTag})`,
@@ -959,6 +1619,7 @@ export function computeDynamicRiskMatrix(
     {
       id: 'mx-sg',
       sleeve: 'Singapore (STI)',
+      assetClass: 'equity-defensive',
       trendLabel: fmtPct(sti200d),
       trendScore: classifyTrendFromDelta(sti200d, 4.0, -2.0),
       valuationLabel: `${sgStiPe.toFixed(1)}x (${sgValTag})`,
@@ -967,6 +1628,7 @@ export function computeDynamicRiskMatrix(
     {
       id: 'mx-hy',
       sleeve: 'US HY Credit',
+      assetClass: 'credit-hy',
       trendLabel:
         hy3mDelta <= -10
           ? `${Math.round(hy3mDelta)} bps 3M (Tightening)`
@@ -980,6 +1642,7 @@ export function computeDynamicRiskMatrix(
     {
       id: 'mx-gov',
       sleeve: 'Long Govies (US/SG/AU)',
+      assetClass: 'sovereign-rates',
       trendLabel:
         moveIdx >= 125
           ? isRatesVolShock
@@ -1005,6 +1668,7 @@ export function computeDynamicRiskMatrix(
       sleeve: `Gold ($${BASELINE_ANCHORS.goldPrice.toLocaleString('en-US', {
         maximumFractionDigits: 0,
       })})`,
+      assetClass: 'safe-haven',
       trendLabel: fmtPct(gold200d),
       trendScore: classifyTrendFromDelta(gold200d, 4.0, -3.0),
       valuationLabel:
@@ -1018,17 +1682,26 @@ export function computeDynamicRiskMatrix(
     },
   ];
 
+  const isGoldFiscalDecoupling = roro.goldDecoupling.state === 'fiscal-geo-decoupling';
+
   return dynamicSeeds.map((seed) => {
+    const assetClass = resolveMatrixAssetClass(seed);
     const valuationBucket = classifyValuationBucket(seed.valuationPercentile);
-    const { signal, signalTone, crisisOverridden } = deriveMatrixSignal(
+    const { signal, signalTone, crisisOverridden, rationale } = deriveMatrixSignal(
       seed,
-      isCrisis,
-      isRatesVolShock,
-      isGoldLiquidation
+      {
+        stressBand: stress.band,
+        isRatesVolShock,
+        isGoldLiquidation,
+        isGoldFiscalDecoupling,
+      }
     );
     return {
       id: seed.id,
       sleeve: seed.sleeve,
+      assetClass,
+      assetClassLabel: ASSET_CLASS_LABELS[assetClass],
+      stressBand: stress.band,
       trendLabel: seed.trendLabel,
       trendScore: seed.trendScore,
       valuationLabel: seed.valuationLabel,
@@ -1037,6 +1710,7 @@ export function computeDynamicRiskMatrix(
       signal,
       signalTone,
       crisisOverridden,
+      rationale,
     };
   });
 }
@@ -1048,15 +1722,20 @@ export function computeRiskOnMatrix(
   seeds: RiskMatrixSeed[] = RISK_MATRIX_SEEDS,
   isSystemicCrisis = false
 ): RiskMatrixRow[] {
+  const stressBand: StressBand = isSystemicCrisis ? 'Systemic Crisis' : 'Low Stress';
   return seeds.map((seed) => {
+    const assetClass = resolveMatrixAssetClass(seed);
     const valuationBucket = classifyValuationBucket(seed.valuationPercentile);
-    const { signal, signalTone, crisisOverridden } = deriveMatrixSignal(
+    const { signal, signalTone, crisisOverridden, rationale } = deriveMatrixSignal(
       seed,
-      isSystemicCrisis
+      stressBand === 'Systemic Crisis'
     );
     return {
       id: seed.id,
       sleeve: seed.sleeve,
+      assetClass,
+      assetClassLabel: ASSET_CLASS_LABELS[assetClass],
+      stressBand,
       trendLabel: seed.trendLabel,
       trendScore: seed.trendScore,
       valuationLabel: seed.valuationLabel,
@@ -1065,6 +1744,7 @@ export function computeRiskOnMatrix(
       signal,
       signalTone,
       crisisOverridden,
+      rationale,
     };
   });
 }

@@ -1,8 +1,9 @@
-import { ShieldAlert } from 'lucide-react';
-import type { RiskMatrixRow, ValuationBucket } from '../model';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import type { RiskMatrixRow, StressBand, ValuationBucket } from '../model';
 
 interface RiskOnMatrixCardProps {
   rows: RiskMatrixRow[];
+  stressBand?: StressBand;
   isSystemicCrisis?: boolean;
 }
 
@@ -28,8 +29,12 @@ const SIGNAL_TEXT: Record<RiskMatrixRow['signalTone'], string> = {
 
 export function RiskOnMatrixCard({
   rows,
+  stressBand,
   isSystemicCrisis = false,
 }: RiskOnMatrixCardProps) {
+  const activeStressBand: StressBand =
+    stressBand ?? (isSystemicCrisis ? 'Systemic Crisis' : 'Low Stress');
+
   return (
     <div className="overflow-x-auto">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -37,7 +42,7 @@ export function RiskOnMatrixCard({
           <span className="text-xs font-semibold text-slate-800">
             Sub-Section 2C • Dynamic Sleeve Risk-On / Risk-Off Matrix
           </span>
-          {isSystemicCrisis && (
+          {activeStressBand === 'Systemic Crisis' && (
             <span
               data-testid="p2-crisis-gate-badge"
               className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200"
@@ -46,9 +51,18 @@ export function RiskOnMatrixCard({
               <span>Crisis Gate Active</span>
             </span>
           )}
+          {activeStressBand === 'Policy Watch' && (
+            <span
+              data-testid="p2-policy-watch-badge"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              <span>Policy Watch Tilt</span>
+            </span>
+          )}
         </div>
         <span className="text-[10px] text-slate-400">
-          Live Trend × 10Y Valuation + Stress Gate
+          Asset Class × Stress Regime × Trend &amp; 10Y Val.
         </span>
       </div>
       <table className="w-full text-xs text-left border-collapse">
@@ -63,7 +77,14 @@ export function RiskOnMatrixCard({
         <tbody className="divide-y divide-slate-100 tabular-nums">
           {rows.map((row) => (
             <tr key={row.id} data-testid={`matrix-row-${row.id}`}>
-              <td className="py-2 pr-2 font-medium text-slate-900">{row.sleeve}</td>
+              <td className="py-2 pr-2 font-medium text-slate-900">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>{row.sleeve}</span>
+                  <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200/70">
+                    {row.assetClassLabel}
+                  </span>
+                </div>
+              </td>
               <td className="py-2 px-2">
                 <span
                   className={`px-2 py-0.5 rounded font-medium ${TREND_BADGE[row.trendScore]}`}
@@ -82,7 +103,9 @@ export function RiskOnMatrixCard({
               <td
                 className={`py-2 pl-2 text-right font-semibold ${SIGNAL_TEXT[row.signalTone]}`}
               >
-                {row.signal}
+                <span className="cursor-help" title={row.rationale}>
+                  {row.signal}
+                </span>
               </td>
             </tr>
           ))}

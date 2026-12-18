@@ -103,9 +103,17 @@ export interface ScenarioDefinition {
   defaultProb: number;
 }
 
+export type MatrixAssetClass =
+  | 'equity-growth'
+  | 'equity-defensive'
+  | 'credit-hy'
+  | 'sovereign-rates'
+  | 'safe-haven';
+
 export interface RiskMatrixSeed {
   id: string;
   sleeve: string;
+  assetClass?: MatrixAssetClass;
   trendLabel: string;
   trendScore: 'positive' | 'mixed' | 'negative';
   valuationLabel: string;
@@ -234,6 +242,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-us',
     sleeve: 'US Equities (S&P 500)',
+    assetClass: 'equity-growth',
     trendLabel: '-2.4% vs 200D',
     trendScore: 'negative',
     valuationLabel: '17.1x (Below 10Y)',
@@ -242,6 +251,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-asia',
     sleeve: 'Asia ex-Japan',
+    assetClass: 'equity-growth',
     trendLabel: '-10.4% vs 200D',
     trendScore: 'negative',
     valuationLabel: '11.7x (Discount)',
@@ -250,6 +260,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-sg',
     sleeve: 'Singapore (STI)',
+    assetClass: 'equity-defensive',
     trendLabel: '-10.9% vs 200D',
     trendScore: 'negative',
     valuationLabel: '11.6x (Div. Buffer)',
@@ -258,6 +269,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-hy',
     sleeve: 'US HY Credit',
+    assetClass: 'credit-hy',
     trendLabel: '+119 bps 3M (Widening)',
     trendScore: 'negative',
     valuationLabel: '389 bps (Fair)',
@@ -266,6 +278,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-gov',
     sleeve: 'Long Govies (US/SG/AU)',
+    assetClass: 'sovereign-rates',
     trendLabel: 'MOVE 88 (Stabilizing)',
     trendScore: 'mixed',
     valuationLabel: 'Real 2.84% (Cheap)',
@@ -274,6 +287,7 @@ export const RISK_MATRIX_SEEDS: RiskMatrixSeed[] = [
   {
     id: 'mx-gold',
     sleeve: 'Gold ($3,713)',
+    assetClass: 'safe-haven',
     trendLabel: '-14.2% vs 200D',
     trendScore: 'negative',
     valuationLabel: 'Liquidation Watch',

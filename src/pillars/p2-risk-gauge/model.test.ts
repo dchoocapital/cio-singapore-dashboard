@@ -10,6 +10,8 @@ import {
   BASELINE_CRISIS_SCORE,
   BASELINE_RORO_SCORE,
   DEFAULT_P2_FX_CONTEXT,
+  type MatrixAssetClass,
+  type StressBand,
   classifyRoroRegime,
   classifyStressBand,
   classifyValuationBucket,
@@ -17,6 +19,7 @@ import {
   computeRiskOnMatrix,
   computeRoroAppetite,
   computeSystemicStress,
+  deriveMatrixSignal,
   evaluateHistoricalRiskEpisodes,
   parseImportedRiskPayload,
   parseStrictFiniteNumber,
@@ -283,7 +286,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(byId['oct-2008'].roroRegime).toBe('Deep Risk-Off');
   });
 
-  it('applies directional rate-shock & 3-state Gold liquidation gates on Dynamic 2C Matrix (P0-4 & P2-7)', () => {
+  it('applies asset-class × 3-stress-regime (Low / Policy Watch / Systemic Crisis) classifications on Dynamic 2C Matrix', () => {
     expect(classifyValuationBucket(20)).toBe('Cheap');
     expect(classifyValuationBucket(50)).toBe('Fair');
     expect(classifyValuationBucket(80)).toBe('Rich');
@@ -293,13 +296,21 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
       computeRoroAppetite()
     );
     expect(calmMatrix).toHaveLength(6);
-    expect(calmMatrix.find((r) => r.id === 'mx-us')?.signal).toBe('Favor Belly / SG');
-    expect(calmMatrix.find((r) => r.id === 'mx-asia')?.signal).toBe('Favor Belly / SG');
-    expect(calmMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Selective Risk-On');
-    expect(calmMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Hedge Hold');
-    expect(calmMatrix.every((r) => !r.crisisOverridden)).toBe(true);
+    expect(calmMatrix.find((r) => r.id === 'mx-us')?.signal).toBe('Value Watch / Wait');
+    expect(calmMatrix.find((r) => r.id === 'mx-us')?.assetClass).toBe('equity-growth');
+    expect(calmMatrix.find((r) => r.id === 'mx-asia')?.signal).toBe('Value Watch / Wait');
+    expect(calmMatrix.find((r) => r.id === 'mx-sg')?.signal).toBe('Hold Div. Cushion');
+    expect(calmMatrix.find((r) => r.id === 'mx-sg')?.assetClass).toBe('equity-defensive');
+    expect(calmMatrix.find((r) => r.id === 'mx-hy')?.valuationBucket).toBe('Rich');
+    expect(calmMatrix.find((r) => r.id === 'mx-hy')?.signal).toBe('Avoid Spread Risk');
+    expect(calmMatrix.find((r) => r.id === 'mx-hy')?.assetClass).toBe('credit-hy');
+    expect(calmMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Accumulate / SG');
+    expect(calmMatrix.find((r) => r.id === 'mx-gov')?.assetClass).toBe('sovereign-rates');
+    expect(calmMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Liquidation Watch');
+    expect(calmMatrix.find((r) => r.id === 'mx-gold')?.assetClass).toBe('safe-haven');
+    expect(calmMatrix.every((r) => !r.crisisOverridden && r.rationale.length > 0)).toBe(true);
 
-    // 1. Mar 2020 COVID Deflationary Liquidity Crash (MOVE 138, HY 880, VIX 65) -> Flight-to-Quality & Crisis Ballast
+    // 1. Mar 2020 COVID Deflationary Liquidity Crash (MOVE 138, HY 880, VIX 65) -> Systemic Crisis
     const mar20 = RISK_HISTORICAL_EPISODES.find((e) => e.id === 'mar-2020')!.values;
     const mar20Roro = computeRoroAppetite(mar20);
     expect(mar20Roro.goldDecoupling.state).toBe('aligned-safe-haven');
@@ -310,6 +321,8 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     );
     expect(mar20Matrix.find((r) => r.id === 'mx-us')?.crisisOverridden).toBe(true);
     expect(mar20Matrix.find((r) => r.id === 'mx-us')?.signal).toBe('Risk-Off / Preserve');
+    expect(mar20Matrix.find((r) => r.id === 'mx-sg')?.signal).toBe('Defensive / Cash');
+    expect(mar20Matrix.find((r) => r.id === 'mx-hy')?.signal).toBe('Exit HY / Up to IG');
     expect(mar20Matrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Flight-to-Quality');
     expect(mar20Matrix.find((r) => r.id === 'mx-gov')?.crisisOverridden).toBe(true);
     expect(mar20Matrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Crisis Ballast');
@@ -328,7 +341,7 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     expect(oct08Matrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Liquidation / Watch');
     expect(oct08Matrix.find((r) => r.id === 'mx-gold')?.signalTone).toBe('amber');
 
-    // 3. Oct 2022 Inflationary Rate Shock (MOVE 148, InflPol 12, HY 515) -> Short Dur. / Cash
+    // 3. Oct 2022 Inflationary Rate Shock (Policy Watch: MOVE 148, InflPol 12, HY 515, Gold -7.8%)
     const oct22 = RISK_HISTORICAL_EPISODES.find((e) => e.id === 'oct-2022')!.values;
     const oct22Roro = computeRoroAppetite(oct22);
     expect(oct22Roro.goldDecoupling.state).toBe('liquidation-hedge-failure');
@@ -339,6 +352,36 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
     );
     expect(oct22Matrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Short Dur. / Cash');
     expect(oct22Matrix.find((r) => r.id === 'mx-gov')?.crisisOverridden).toBe(false);
+    expect(oct22Matrix.find((r) => r.id === 'mx-hy')?.signal).toBe('De-Risk HY / IG');
+    expect(oct22Matrix.find((r) => r.id === 'mx-us')?.signal).toBe('Patience / No Knife');
+    expect(oct22Matrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Liquidation Watch');
+
+    // 3b. Aug 2024 Carry Unwind (Policy Watch: MOVE 112, Gold +11.4%, SPX +2.5% mixed)
+    const aug24 = RISK_HISTORICAL_EPISODES.find((e) => e.id === 'aug-2024')!.values;
+    const aug24Matrix = computeDynamicRiskMatrix(
+      computeSystemicStress(aug24),
+      computeRoroAppetite(aug24),
+      { inflationPolicyScore: 55 }
+    );
+    expect(aug24Matrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Add SGS / Belly');
+    expect(aug24Matrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Add Safe-Haven');
+    expect(aug24Matrix.find((r) => r.id === 'mx-us')?.signal).toBe('Selective Quality');
+
+    // 3c. Inflationary Policy Watch with non-liquidating Gold (MOVE 145, InflPol 12, Gold +8%) -> Inflation Ballast
+    const inflPolicyInputs = {
+      ...oct22,
+      move: 145,
+      'gold-200d': 8.0,
+    };
+    const inflPolicyStress = computeSystemicStress(inflPolicyInputs);
+    expect(inflPolicyStress.band).toBe('Policy Watch');
+    const inflPolicyMatrix = computeDynamicRiskMatrix(
+      inflPolicyStress,
+      computeRoroAppetite(inflPolicyInputs),
+      { inflationPolicyScore: 12, us10y3mChgBps: 85 }
+    );
+    expect(inflPolicyMatrix.find((r) => r.id === 'mx-gold')?.signal).toBe('Inflation Ballast');
+    expect(inflPolicyMatrix.find((r) => r.id === 'mx-gov')?.signal).toBe('Short Dur. / Cash');
 
     // 4. Inflationary High-MOVE Systemic Crisis (MOVE 145, VIX 50, HY 900, InflPol 12) -> Short Dur. / Cash
     const stagflationCrisisInputs = {
@@ -369,8 +412,90 @@ describe('Pillar 2 — Dual-Engine Systemic Stress (FSI) & Cross-Asset RORO Mode
       'Short Dur. / Cash'
     );
 
+    // 6. Regression: negative + Cheap never emits bond-specific 'Favor Belly / SG' on equity/credit sleeves,
+    //    and restricts 'Favor Belly / SG' strictly to mx-gov (with MOVE in 98..124, not a vol shock)
+    const cheapNegativeEquitiesMatrix = computeDynamicRiskMatrix(
+      computeSystemicStress({ move: 105 }),
+      computeRoroAppetite({ 'spx-200d': -6.0, 'apxj-200d': -6.0, 'sti-200d': -6.0 }),
+      { usFwdPe: 15.0, asiaFwdPe: 11.2, sgStiPe: 10.2, us10yRealTips: 2.78 }
+    );
+    for (const eqId of ['mx-us', 'mx-asia'] as const) {
+      const row = cheapNegativeEquitiesMatrix.find((r) => r.id === eqId)!;
+      expect(row.trendScore).toBe('negative');
+      expect(row.valuationBucket).toBe('Cheap');
+      expect(row.signal).toBe('Value Watch / Wait');
+      expect(row.signal).not.toBe('Favor Belly / SG');
+    }
+    const sgRowNegCheap = cheapNegativeEquitiesMatrix.find((r) => r.id === 'mx-sg')!;
+    expect(sgRowNegCheap.trendScore).toBe('negative');
+    expect(sgRowNegCheap.valuationBucket).toBe('Cheap');
+    expect(sgRowNegCheap.signal).toBe('Value Div. Watch');
+
+    const govNegCheap = cheapNegativeEquitiesMatrix.find((r) => r.id === 'mx-gov')!;
+    expect(govNegCheap.trendScore).toBe('negative');
+    expect(govNegCheap.valuationBucket).toBe('Cheap');
+    expect(govNegCheap.signal).toBe('Favor Belly / SG');
+
     // Static fallback helper remains compatible
-    expect(computeRiskOnMatrix()).toHaveLength(6);
+    const staticRows = computeRiskOnMatrix();
+    expect(staticRows).toHaveLength(6);
+    expect(staticRows.every((r) => r.assetClassLabel && r.rationale)).toBe(true);
+  });
+
+  it('validates exhaustive 5x3x3x3 asset-class taxonomy invariance across all stress regimes', () => {
+    const assetClasses: Array<{ id: string; assetClass: MatrixAssetClass; isSafeHaven?: boolean }> = [
+      { id: 'mx-us', assetClass: 'equity-growth' },
+      { id: 'mx-sg', assetClass: 'equity-defensive' },
+      { id: 'mx-hy', assetClass: 'credit-hy' },
+      { id: 'mx-gov', assetClass: 'sovereign-rates' },
+      { id: 'mx-gold', assetClass: 'safe-haven', isSafeHaven: true },
+    ];
+    const stressBands: StressBand[] = ['Low Stress', 'Policy Watch', 'Systemic Crisis'];
+    const trends: Array<'positive' | 'mixed' | 'negative'> = ['positive', 'mixed', 'negative'];
+    const valuationPercentiles = [20, 50, 80]; // Cheap, Fair, Rich
+
+    let checkedCells = 0;
+    for (const ac of assetClasses) {
+      for (const stressBand of stressBands) {
+        for (const trendScore of trends) {
+          for (const valuationPercentile of valuationPercentiles) {
+            const res = deriveMatrixSignal(
+              {
+                id: ac.id,
+                sleeve: ac.id,
+                assetClass: ac.assetClass,
+                trendLabel: trendScore,
+                trendScore,
+                valuationLabel: `${valuationPercentile}th`,
+                valuationPercentile,
+                isSafeHaven: ac.isSafeHaven,
+              },
+              { stressBand }
+            );
+            checkedCells += 1;
+            expect(res.signal.trim().length).toBeGreaterThan(0);
+            expect(res.rationale.trim().length).toBeGreaterThan(10);
+            expect(res.crisisOverridden).toBe(stressBand === 'Systemic Crisis');
+
+            // Asset-class terminology isolation invariants
+            if (ac.assetClass !== 'sovereign-rates' && ac.assetClass !== 'equity-defensive') {
+              expect(res.signal).not.toMatch(/Belly|Dur\.|Duration|Flight-to-Quality|SGS/);
+            }
+            if (ac.assetClass !== 'credit-hy') {
+              expect(res.signal).not.toMatch(/\bHY\b|\bIG\b|\bBB\b|Spread/);
+            }
+            if (ac.assetClass !== 'equity-defensive') {
+              expect(res.signal).not.toMatch(/Div\.|Income/);
+            }
+            if (ac.assetClass === 'equity-growth' && stressBand === 'Policy Watch') {
+              expect(res.signal).not.toBe('Overweight Beta');
+              expect(res.signal).not.toBe('Constructive Risk-On');
+            }
+          }
+        }
+      }
+    }
+    expect(checkedCells).toBe(135);
   });
 
   it('computes Engine 2C valuation labels & percentiles dynamically from live ValuationContext', () => {
